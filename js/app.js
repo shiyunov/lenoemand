@@ -166,17 +166,53 @@ function persistState() {
 }
 
 function setupIosViewportAdapter() {
-  if (!window.visualViewport) return;
-  const syncHeight = () => {
-    if (window.innerWidth < 540) {
-      document.documentElement.style.setProperty("--app-height", `${Math.round(window.visualViewport.height)}px`);
-    } else {
+  const vv = window.visualViewport;
+  const syncViewport = () => {
+    if (window.innerWidth >= 540) {
       document.documentElement.style.removeProperty("--app-height");
+      document.documentElement.style.removeProperty("--app-top");
+      document.body.classList.remove("keyboard-open");
+      return;
+    }
+    if (!vv) return;
+    // Prevent iOS Safari from pushing the layout viewport above the visible screen
+    if (window.scrollY !== 0) window.scrollTo(0, 0);
+    const vh = Math.round(vv.height);
+    const top = Math.max(0, Math.round(vv.offsetTop));
+    const kbOpen = window.innerHeight - vv.height > 110;
+    document.documentElement.style.setProperty("--app-height", `${vh}px`);
+    document.documentElement.style.setProperty("--app-top", `${top}px`);
+    document.body.classList.toggle("keyboard-open", kbOpen);
+
+    if (kbOpen) {
+      const chatPane = $("chat-messages");
+      if (chatPane && !$("cast-chat").classList.contains("hidden")) {
+        chatPane.scrollTop = chatPane.scrollHeight;
+      }
+      const detailPane = $("detail-scroll-pane");
+      if (detailPane && !$("detail-overlay").classList.contains("hidden")) {
+        detailPane.scrollTop = detailPane.scrollHeight;
+      }
     }
   };
-  window.visualViewport.addEventListener("resize", syncHeight);
-  window.addEventListener("resize", syncHeight);
-  syncHeight();
+
+  if (vv) {
+    vv.addEventListener("resize", syncViewport);
+    vv.addEventListener("scroll", syncViewport);
+  }
+  window.addEventListener("resize", syncViewport);
+  document.addEventListener("focusin", () => {
+    requestAnimationFrame(syncViewport);
+    setTimeout(syncViewport, 120);
+    setTimeout(syncViewport, 320);
+  });
+  document.addEventListener("focusout", () => {
+    setTimeout(() => {
+      window.scrollTo(0, 0);
+      syncViewport();
+    }, 80);
+  });
+  syncViewport();
 }
 
 function setupHeroTiltEffect() {
