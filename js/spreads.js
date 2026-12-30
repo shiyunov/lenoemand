@@ -106,20 +106,21 @@ export function formatSpreadForPrompt(spreadId, mainCards = [], clarifiers = {})
   return line;
 }
 
+export function getCenterCardIndex(mainLen) {
+  if (mainLen < 3 || mainLen % 2 === 0) return -1;
+  return Math.floor(mainLen / 2);
+}
+
 /**
  * Render compact list-card summary showing main cards + small-font bound clarifiers.
  */
 export function renderListSpreadSummary(mainCards = [], clarifiers = {}, spreadId = "three_line") {
   const clar = normalizeClarifiers(clarifiers);
-  const def = getSpreadDef(spreadId, mainCards.length);
+  const centerIdx = getCenterCardIndex(mainCards.length);
   const mainHtml = mainCards
     .map((cid, idx) => {
       const c = cardById(cid);
-      const isCenter =
-        (def.id === "three_line" && idx === 1) ||
-        (def.id === "five_line" && idx === 2) ||
-        (def.id === "five_cross" && idx === 2) ||
-        (def.id === "nine_grid" && idx === 4);
+      const isCenter = idx === centerIdx;
       const bound = clar[String(idx)] || [];
       const hasClar = bound.length > 0;
       return `<span class="list-card-chip ${isCenter ? "is-center" : ""} ${hasClar ? "has-clarifier" : ""}">${escHtml(c ? `${c.num} ${c.zh}` : String(cid))}${hasClar ? `<span class="chip-clar-mark" title="含补牌">↳</span>` : ""}</span>`;
@@ -228,10 +229,11 @@ export function renderVisualSpreadHtml(spreadId, mainCards = [], clarifiers = {}
     ];
     gridHtml = `<div class="spread-matrix layout-cross ${compact ? "is-compact" : ""}">${cells.join("")}</div>`;
   } else if (def.id === "nine_grid") {
+    const cIdx = getCenterCardIndex(mainCards.length);
     const cells = mainCards.map((cid, idx) =>
       renderMiniCardHtml(cid, {
         slotIndex: idx,
-        isCenter: idx === 4,
+        isCenter: idx === cIdx,
         clarifiers: clar[String(idx)] || [],
         customFaces,
         compact: true,
@@ -241,20 +243,21 @@ export function renderVisualSpreadHtml(spreadId, mainCards = [], clarifiers = {}
     );
     gridHtml = `<div class="spread-matrix layout-grid-9">${cells.join("")}</div>`;
   } else if (def.id === "five_line") {
+    const cIdx = getCenterCardIndex(mainCards.length);
     const cells = mainCards.map((cid, idx) =>
       renderMiniCardHtml(cid, {
         slotIndex: idx,
-        isCenter: idx === 2,
+        isCenter: idx === cIdx,
         clarifiers: clar[String(idx)] || [],
         customFaces,
-        compact: true,
+        compact: mainCards.length > 3,
         interactive,
         selectedAnchor: selectedAnchorSlot === idx
       })
     );
-    gridHtml = `<div class="spread-matrix layout-line-5">${cells.join("")}</div>`;
+    gridHtml = `<div class="spread-matrix layout-line-${Math.min(mainCards.length || 5, 5)}">${cells.join("")}</div>`;
   } else {
-    const centerIdx = mainCards.length === 3 ? 1 : (mainCards.length === 5 ? 2 : -1);
+    const centerIdx = getCenterCardIndex(mainCards.length);
     const cells = mainCards.map((cid, idx) =>
       renderMiniCardHtml(cid, {
         slotIndex: idx,

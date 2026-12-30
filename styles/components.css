@@ -553,27 +553,25 @@
   align-items: center;
   gap: 3px;
 }
-/* 带补牌的牌：保持常规字重，柔和虚线框 + 微小角标，视觉突出弱于中心牌 */
+/* 带补牌的牌：常规字重与相近字色，仅用轻柔虚线底边 + 微小 ↳ 区分，突出弱于中心牌 */
 .list-card-chip.has-clarifier {
-  border-style: dashed;
-  border-color: var(--border-strong);
-  color: var(--text);
+  border-bottom-style: dashed;
+  border-bottom-color: var(--border-strong);
   font-weight: 400;
 }
 .chip-clar-mark {
   font-size: 9px;
   line-height: 1;
   color: var(--text-muted);
-  opacity: 0.85;
+  opacity: 0.78;
   margin-left: 1px;
 }
-/* 中心牌：克制提亮/加深字色 + 略加粗 + 清晰实线边 */
+/* 中心牌：与旁牌同底色，仅微提亮/加深字色 + 略加粗 + 边框略实一档（克制耐看） */
 .list-card-chip.is-center {
-  border-style: solid;
-  border-color: var(--accent);
+  border-color: var(--border-strong);
   color: var(--accent-pale);
   font-weight: 600;
-  background: var(--surface-sealed);
+  background: var(--input-bg);
 }
 .list-card-chip.is-center .chip-clar-mark {
   color: var(--accent-soft);
