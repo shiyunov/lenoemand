@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="22%" r="78%">
+      <stop offset="0%" stop-color="#221C14"/>
+      <stop offset="55%" stop-color="#111013"/>
+      <stop offset="100%" stop-color="#070709"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F7E8C7"/>
+      <stop offset="48%" stop-color="#D2B070"/>
+      <stop offset="100%" stop-color="#9A763B"/>
+    </linearGradient>
+    <linearGradient id="goldSoft" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#E5CA94" stop-opacity="0.7"/>
+      <stop offset="100%" stop-color="#C8A96E" stop-opacity="0.22"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <!-- Outer filigree card frame -->
+  <rect x="44" y="44" width="424" height="424" rx="74" fill="none" stroke="url(#gold)" stroke-width="4" opacity="0.72"/>
+  <rect x="64" y="64" width="384" height="384" rx="58" fill="none" stroke="url(#goldSoft)" stroke-width="2"/>
+  <!-- Corner ornaments -->
+  <path d="M92 126 V92 H126 M420 126 V92 H386 M92 386 V420 H126 M420 386 V420 H386" fill="none" stroke="url(#gold)" stroke-width="4" stroke-linecap="round"/>
+  <!-- Celestial rings -->
+  <circle cx="256" cy="256" r="134" fill="none" stroke="url(#gold)" stroke-width="2.2" opacity="0.45"/>
+  <circle cx="256" cy="256" r="112" fill="none" stroke="url(#gold)" stroke-width="2" stroke-dasharray="5 7" opacity="0.65"/>
+  <!-- Crescent & 8-point oracle star -->
+  <path d="M256 116 L282 222 L396 256 L282 290 L256 396 L230 290 L116 256 L230 222 Z" fill="url(#gold)" opacity="0.94"/>
+  <path d="M256 162 L272 240 L350 256 L272 272 L256 350 L240 272 L162 256 L240 240 Z" fill="#131114"/>
+  <path d="M180 180 L238 238 M332 180 L274 238 M180 332 L238 274 M332 332 L274 274" stroke="url(#gold)" stroke-width="4" stroke-linecap="round" opacity="0.72"/>
+  <circle cx="256" cy="256" r="22" fill="url(#gold)"/>
+  <circle cx="256" cy="256" r="9" fill="#121013"/>
+</svg>
