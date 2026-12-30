@@ -57,9 +57,16 @@ const BUILTIN_THEMES = [
   {
     id: "cyber",
     name: "霓虹复仇 · Split Cyber",
-    desc: "双影奇境赛博雨夜 · 电光青与霓虹品红全息 HUD",
+    desc: "双影奇境赛博雨夜 · 摩天高楼剪影与霓虹细雨",
     swatches: ["#070914", "#00F0FF", "#FF2A85"],
     meta: "#070914"
+  },
+  {
+    id: "aero",
+    name: "水境琉璃 · Frutiger Aero",
+    desc: "千禧天蓝晴空 · 液态玻璃质感与上浮高光气泡",
+    swatches: ["#1B9BE2", "#6FE6CC", "#FFFFFF"],
+    meta: "#1283D6"
   }
 ];
 
@@ -1742,7 +1749,7 @@ function openCssEditorModal(mode, targetId) {
 function copyThemeAiPromptSpec() {
   const tid = state.theme && !state.theme.startsWith("custom:") ? state.theme : "obsidian";
   const spec = `请为单页 PWA「曜金手札 · LENORMAND」编写自定义主题 CSS（仅输出纯 CSS 代码）。
-内置主题作用域：body[data-theme="${tid}"]（内置 ID：obsidian / y2k / parchment / cyber；独立皮肤用 :root）。
+内置主题作用域：body[data-theme="${tid}"]（内置 ID：obsidian / y2k / parchment / cyber / aero；独立皮肤用 :root）。
 所有 HTML 均无内联 style，你可以自由定制：
 - 容器与导航：.app-shell, .app-header, .bottom-nav, .nav-tab.active
 - 首页展牌：.hero-cast-card, .hero-cast-inner, .hero-seal, .hero-title-zh

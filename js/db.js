@@ -258,7 +258,7 @@ async function offloadInlinePhotos(state) {
 function mergeLegacySnapshot(targetState, targetApi, parsed) {
   if (!parsed || typeof parsed !== "object") return;
   const incomingTheme = parsed.theme || parsed.activeTheme;
-  if (incomingTheme && ["obsidian", "y2k", "parchment", "cyber"].includes(incomingTheme)) {
+  if (incomingTheme && ["obsidian", "y2k", "parchment", "cyber", "aero"].includes(incomingTheme)) {
     targetState.theme = incomingTheme;
   } else if (incomingTheme && String(incomingTheme).startsWith("custom:")) {
     targetState.theme = incomingTheme;
