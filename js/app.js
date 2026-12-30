@@ -2483,12 +2483,38 @@ function bindEvents() {
   });
 }
 
+function initCyberRainStage() {
+  const stage = $("cyber-rain-stage");
+  if (!stage || stage.childElementCount > 0) return;
+  const frag = document.createDocumentFragment();
+  const count = 30;
+  for (let i = 0; i < count; i++) {
+    const drop = document.createElement("i");
+    const isFar = i % 3 === 0;
+    const isPink = i % 4 === 1;
+    drop.className = `cy-drop${isPink ? " is-pink" : ""}${isFar ? " is-far" : ""}`;
+    const leftPct = ((i * 3.45 + (i % 5) * 1.7) % 100).toFixed(2);
+    const heightPx = isFar ? 26 + (i % 4) * 7 : 44 + (i % 5) * 11;
+    const dur = (isFar ? 1.45 + (i % 5) * 0.18 : 0.72 + (i % 6) * 0.13).toFixed(2);
+    const delay = (-(i * 0.23) % 2.4).toFixed(2);
+    const op = isFar ? "0.38" : isPink ? "0.62" : "0.72";
+    drop.style.left = `${leftPct}%`;
+    drop.style.height = `${heightPx}px`;
+    drop.style.setProperty("--dur", `${dur}s`);
+    drop.style.setProperty("--del", `${delay}s`);
+    drop.style.setProperty("--op", op);
+    frag.appendChild(drop);
+  }
+  stage.appendChild(frag);
+}
+
 // =========================================================================
 // BOOTSTRAP
 // =========================================================================
 async function boot() {
   setupIosViewportAdapter();
   setupHeroTiltEffect();
+  initCyberRainStage();
   bindEvents();
 
   const db = await loadAppDatabase();
