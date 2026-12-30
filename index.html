@@ -461,6 +461,13 @@
             <select id="cfg-model-select" class="field-input hidden"></select>
             <input type="text" id="cfg-model" class="field-input" placeholder="gemini-2.5-flash 或手填模型 ID">
           </div>
+          <label class="field-group">
+            <span class="field-label-row">
+              <span>Tavily 联网搜索 Key（可选，让非 Gemini 模型也能用 🌐 联网）</span>
+              <button type="button" class="text-btn accent-text" id="btn-toggle-tavily">显/隐</button>
+            </span>
+            <input type="password" id="cfg-tavily-key" class="field-input" placeholder="tvly-...（留空时仅 Gemini 原生联网可用）">
+          </label>
           <label class="toggle-row">
             <span>启用 AI 工具调用（自动检索旧案 + 弹窗提议写入记录/牌感）</span>
             <input type="checkbox" id="cfg-enable-tools" checked>

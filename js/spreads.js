@@ -121,7 +121,8 @@ export function renderListSpreadSummary(mainCards = [], clarifiers = {}, spreadI
         (def.id === "five_cross" && idx === 2) ||
         (def.id === "nine_grid" && idx === 4);
       const bound = clar[String(idx)] || [];
-      return `<span class="list-card-chip ${isCenter ? "is-center" : ""}">${escHtml(c ? `${c.num} ${c.zh}` : String(cid))}${bound.length ? `<span class="chip-clar-dot" title="含补牌">+</span>` : ""}</span>`;
+      const hasClar = bound.length > 0;
+      return `<span class="list-card-chip ${isCenter ? "is-center" : ""} ${hasClar ? "has-clarifier" : ""}">${escHtml(c ? `${c.num} ${c.zh}` : String(cid))}${hasClar ? `<span class="chip-clar-mark" title="含补牌">↳</span>` : ""}</span>`;
     })
     .join("");
 
@@ -178,8 +179,8 @@ export function renderMiniCardHtml(cid, {
     : "";
 
   return `
-    <div class="spread-slot ${isCenter ? "is-center" : ""} ${selectedAnchor ? "is-anchor-selected" : ""}" data-slot-index="${slotIndex}">
-      <button type="button" class="mini-card ${isCenter ? "is-center" : ""} ${compact ? "is-compact" : ""} ${faceUrl ? "has-photo" : ""}" ${interactive ? `data-open-card="${c.id}"` : ""} data-slot-click="${slotIndex}">
+    <div class="spread-slot ${isCenter ? "is-center" : ""} ${clarifiers.length ? "has-clarifier" : ""} ${selectedAnchor ? "is-anchor-selected" : ""}" data-slot-index="${slotIndex}">
+      <button type="button" class="mini-card ${isCenter ? "is-center" : ""} ${clarifiers.length ? "has-clarifier" : ""} ${compact ? "is-compact" : ""} ${faceUrl ? "has-photo" : ""}" ${interactive ? `data-open-card="${c.id}"` : ""} data-slot-click="${slotIndex}">
         <div class="mini-card-head">
           <span class="mini-card-num">${c.num}</span>
           <span class="mini-card-suit ${c.red ? "is-red" : ""}">${c.suit}</span>

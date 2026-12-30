@@ -238,6 +238,22 @@ body[data-theme="y2k"] .mini-card.is-center {
   border: 2px solid #0A246A;
   box-shadow: 2px 2px 0 #0A246A;
 }
+body[data-theme="y2k"] .list-card-chip {
+  color: #333333;
+  background: #FFFFFF;
+  border: 1px solid #999999;
+}
+body[data-theme="y2k"] .list-card-chip.has-clarifier {
+  border: 1px dashed #666666;
+  color: #222222;
+  font-weight: 400;
+}
+body[data-theme="y2k"] .list-card-chip.is-center {
+  border: 1px solid #0A246A;
+  color: #0A246A;
+  background: #EEF3FA;
+  font-weight: 700;
+}
 body[data-theme="y2k"] .modal-sheet {
   border-top: 2px solid #FFFFFF;
   border-left: 2px solid #FFFFFF;
@@ -314,4 +330,22 @@ body[data-theme="parchment"] .md-table-wrap {
 }
 body[data-theme="parchment"] .md-content th {
   background: #F1E7D5;
+}
+body[data-theme="parchment"] .list-card-chip {
+  color: #6B5948;
+  background: #FBF7EF;
+  border-color: rgba(122, 92, 52, 0.22);
+}
+body[data-theme="parchment"] .list-card-chip.has-clarifier {
+  color: #4A3B2D;
+  border-style: dashed;
+  border-color: rgba(138, 100, 39, 0.45);
+  font-weight: 400;
+}
+body[data-theme="parchment"] .list-card-chip.is-center {
+  color: #2B1A0E;
+  background: #F4E7D1;
+  border-style: solid;
+  border-color: rgba(156, 58, 46, 0.55);
+  font-weight: 600;
 }

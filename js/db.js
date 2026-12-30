@@ -61,7 +61,8 @@ export function createDefaultApiCfg() {
     baseUrl: "https://generativelanguage.googleapis.com",
     apiKey: "",
     model: "gemini-2.5-flash",
-    models: []
+    models: [],
+    tavilyKey: ""
   };
 }
 

@@ -1,4 +1,4 @@
-const CACHE_NAME = "yaojin-lenormand-v3.0.2";
+const CACHE_NAME = "yaojin-lenormand-v3.0.3";
 const CORE_ASSETS = [
   "./",
   "./index.html",

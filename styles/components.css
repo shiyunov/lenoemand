@@ -267,12 +267,15 @@
 .mini-card:active {
   transform: translateY(-2px) scale(0.97);
 }
+.mini-card.has-clarifier:not(.is-center) {
+  border-bottom-style: dashed;
+}
 .mini-card.is-center {
   background: var(--mini-card-center-bg);
   border-color: var(--accent);
   box-shadow:
-    0 10px 22px -8px rgba(0, 0, 0, 0.65),
-    0 0 16px -4px var(--accent-glow),
+    0 8px 18px -8px rgba(0, 0, 0, 0.56),
+    0 0 12px -4px var(--accent-glow),
     inset 0 1px 0 var(--rim-highlight);
 }
 .spread-slot.is-anchor-selected .mini-card {
@@ -540,24 +543,40 @@
 .list-card-chip {
   font-family: var(--font-display);
   font-size: 12px;
+  font-weight: 400;
   padding: 2px 7px;
   border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--input-bg);
-  color: var(--accent-soft);
+  color: var(--text-muted);
   display: inline-flex;
   align-items: center;
   gap: 3px;
 }
-.list-card-chip.is-center {
+/* 带补牌的牌：保持常规字重，柔和虚线框 + 微小角标，视觉突出弱于中心牌 */
+.list-card-chip.has-clarifier {
+  border-style: dashed;
   border-color: var(--border-strong);
+  color: var(--text);
+  font-weight: 400;
+}
+.chip-clar-mark {
+  font-size: 9px;
+  line-height: 1;
+  color: var(--text-muted);
+  opacity: 0.85;
+  margin-left: 1px;
+}
+/* 中心牌：克制提亮/加深字色 + 略加粗 + 清晰实线边 */
+.list-card-chip.is-center {
+  border-style: solid;
+  border-color: var(--accent);
   color: var(--accent-pale);
   font-weight: 600;
+  background: var(--surface-sealed);
 }
-.chip-clar-dot {
-  font-size: 9.5px;
-  color: var(--accent);
-  font-weight: 700;
+.list-card-chip.is-center .chip-clar-mark {
+  color: var(--accent-soft);
 }
 .list-clarifier-notes {
   display: flex;

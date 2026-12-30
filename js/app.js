@@ -386,10 +386,14 @@ function leaveChatToHome() {
 function syncToolbarPills() {
   const webOn = Boolean(state.webSearchEnabled);
   const toolsOn = state.toolsEnabled !== false;
+  const hasTavily = Boolean((apiCfg?.tavilyKey || "").trim());
+  const webText = hasTavily ? "🌐 联网 (Tavily)" : "🌐 联网已开";
   $("web-btn-main")?.classList.toggle("active", webOn);
   $("web-btn-detail")?.classList.toggle("active", webOn);
-  $("web-pill-main")?.classList.toggle("hidden", !webOn);
-  $("web-pill-detail")?.classList.toggle("hidden", !webOn);
+  const wpMain = $("web-pill-main");
+  const wpDetail = $("web-pill-detail");
+  if (wpMain) { wpMain.textContent = webText; wpMain.classList.toggle("hidden", !webOn); }
+  if (wpDetail) { wpDetail.textContent = webText; wpDetail.classList.toggle("hidden", !webOn); }
   $("tools-pill-main")?.classList.toggle("hidden", !toolsOn);
 }
 
@@ -1586,6 +1590,7 @@ function openSettingsOverlay(tab = "api") {
   $("cfg-url").value = apiCfg.baseUrl;
   $("cfg-key").value = apiCfg.apiKey;
   $("cfg-model").value = apiCfg.model;
+  $("cfg-tavily-key").value = apiCfg.tavilyKey || "";
   $("cfg-enable-tools").checked = state.toolsEnabled !== false;
   $("cfg-prompt").value = state.systemPrompt || DEFAULT_PROMPT;
   $("cfg-inject-rules").checked = state.injectRules !== false;
@@ -1626,6 +1631,7 @@ async function saveSettingsAll(closeAfter = false) {
   apiCfg.baseUrl = $("cfg-url").value.trim() || "https://generativelanguage.googleapis.com";
   apiCfg.apiKey = $("cfg-key").value.trim();
   apiCfg.model = $("cfg-model").value.trim() || "gemini-2.5-flash";
+  apiCfg.tavilyKey = $("cfg-tavily-key").value.trim();
   await saveApiConfig(apiCfg);
 
   syncCfg.token = $("sync-token").value.trim();
@@ -1936,7 +1942,12 @@ function bindEvents() {
     state.webSearchEnabled = !state.webSearchEnabled;
     persistState();
     syncToolbarPills();
-    showToast(state.webSearchEnabled ? "🌐 联网检索已开启（Gemini 原生接口）" : "已关闭联网检索");
+    const hasTavily = Boolean((apiCfg?.tavilyKey || "").trim());
+    if (state.webSearchEnabled) {
+      showToast(hasTavily ? "🌐 联网检索已开启（Tavily 通用搜索）" : "🌐 联网检索已开启（非 Gemini 请在设置填 Tavily Key）");
+    } else {
+      showToast("已关闭联网检索");
+    }
   };
   $("web-btn-main").addEventListener("click", toggleWeb);
   $("web-btn-detail").addEventListener("click", toggleWeb);
@@ -2120,6 +2131,10 @@ function bindEvents() {
   );
   $("btn-toggle-key").addEventListener("click", () => {
     const inp = $("cfg-key");
+    inp.type = inp.type === "password" ? "text" : "password";
+  });
+  $("btn-toggle-tavily").addEventListener("click", () => {
+    const inp = $("cfg-tavily-key");
     inp.type = inp.type === "password" ? "text" : "password";
   });
   $("btn-fetch-models").addEventListener("click", fetchModelList);

@@ -157,15 +157,83 @@ export const AI_TOOL_DEFS = [
   }
 ];
 
+export const WEB_SEARCH_TOOL_DEF = {
+  name: "web_search",
+  description:
+    "通过 Tavily 实时联网搜索网页信息（适合查询最新资讯、现实背景资料、日期事件或特定知识）。仅在用户开启联网开关且需要实时外部信息时调用。",
+  parameters: {
+    type: "object",
+    properties: {
+      query: {
+        type: "string",
+        description: "清晰、简洁的搜索关键词"
+      },
+      maxResults: {
+        type: "integer",
+        description: "返回结果条数，默认 5，最大 8"
+      }
+    },
+    required: ["query"]
+  }
+};
+
+export function getActiveToolDefs(includeTavilySearch = false) {
+  return includeTavilySearch ? [...AI_TOOL_DEFS, WEB_SEARCH_TOOL_DEF] : AI_TOOL_DEFS;
+}
+
 export function isReadOnlyTool(name) {
-  return name === "search_my_records";
+  return name === "search_my_records" || name === "web_search";
 }
 
 /**
- * Execute read-only tool `search_my_records` immediately against local state.
+ * Execute read-only tools (`search_my_records` or `web_search` via Tavily).
+ * Returns `{ response, sources? }`.
  */
-export function executeReadOnlyTool(name, args, state) {
-  if (name !== "search_my_records") return { error: "Unsupported read-only tool" };
+export async function executeReadOnlyTool(name, args, state, apiCfg = {}) {
+  if (name === "web_search") {
+    const key = (apiCfg?.tavilyKey || "").trim();
+    if (!key) return { response: { error: "尚未配置 Tavily API Key" }, sources: [] };
+    const query = String(args?.query || "").trim();
+    if (!query) return { response: { error: "缺少搜索关键词" }, sources: [] };
+    const maxResults = Math.min(Math.max(Number(args?.maxResults) || 5, 1), 8);
+
+    try {
+      const res = await fetch("https://api.tavily.com/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          api_key: key,
+          query,
+          search_depth: "basic",
+          max_results: maxResults,
+          include_answer: true
+        })
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        return { response: { error: err?.detail?.error || err?.message || `Tavily HTTP ${res.status}` }, sources: [] };
+      }
+      const data = await res.json();
+      const results = (data.results || []).map((r) => ({
+        title: r.title || r.url,
+        url: r.url,
+        content: String(r.content || "").slice(0, 420)
+      }));
+      const sources = results.map((r) => ({ uri: r.url, title: r.title }));
+      return {
+        response: {
+          query,
+          answer: data.answer || "",
+          results
+        },
+        sources
+      };
+    } catch (err) {
+      return { response: { error: `联网请求失败：${err.message}` }, sources: [] };
+    }
+  }
+
+  if (name !== "search_my_records") return { response: { error: "Unsupported read-only tool" }, sources: [] };
   const cardIds = Array.isArray(args?.cardIds) ? args.cardIds.map(Number).filter((n) => n >= 1 && n <= 36) : [];
   const kw = String(args?.keyword || "").trim().toLowerCase();
   const spreadFilter = args?.spread || "";
@@ -198,8 +266,11 @@ export function executeReadOnlyTool(name, args, state) {
     }));
 
   return {
-    totalMatched: hits.length,
-    records: hits
+    response: {
+      totalMatched: hits.length,
+      records: hits
+    },
+    sources: []
   };
 }
 

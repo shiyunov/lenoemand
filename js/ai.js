@@ -1,6 +1,6 @@
 // Streaming AI Client (Gemini native SSE + OpenAI /v1 SSE) with Function Calling, AbortController & Web Search Fallback
 
-import { AI_TOOL_DEFS, isReadOnlyTool, executeReadOnlyTool, buildProposalFromToolCall } from "./tools.js";
+import { getActiveToolDefs, isReadOnlyTool, executeReadOnlyTool, buildProposalFromToolCall } from "./tools.js";
 import { resolvePhotoSrc } from "./db.js";
 
 export function isOpenAiEndpoint(url) {
@@ -8,26 +8,32 @@ export function isOpenAiEndpoint(url) {
   return !u.includes("generativelanguage.googleapis.com") && u.includes("/v1") && !u.includes("/v1beta");
 }
 
-function toGeminiTools(includeTools, includeWebSearch) {
+function toGeminiTools(includeTools, includeWebSearch, useTavily) {
   const tools = [];
-  if (includeTools) {
+  if (includeTools || useTavily) {
+    const defs = includeTools
+      ? getActiveToolDefs(useTavily)
+      : getActiveToolDefs(true).filter((t) => t.name === "web_search");
     tools.push({
-      functionDeclarations: AI_TOOL_DEFS.map((t) => ({
+      functionDeclarations: defs.map((t) => ({
         name: t.name,
         description: t.description,
         parameters: t.parameters
       }))
     });
   }
-  if (includeWebSearch) {
+  if (includeWebSearch && !useTavily) {
     tools.push({ googleSearch: {} });
   }
   return tools;
 }
 
-function toOpenAiTools(includeTools) {
-  if (!includeTools) return undefined;
-  return AI_TOOL_DEFS.map((t) => ({
+function toOpenAiTools(includeTools, useTavily) {
+  if (!includeTools && !useTavily) return undefined;
+  const defs = includeTools
+    ? getActiveToolDefs(useTavily)
+    : getActiveToolDefs(true).filter((t) => t.name === "web_search");
+  return defs.map((t) => ({
     type: "function",
     function: {
       name: t.name,
@@ -228,6 +234,8 @@ export async function streamAiCompletion({
   const modelId = (apiCfg.model || "gemini-2.5-flash").replace(/^models\//, "");
   const useTools = state.toolsEnabled !== false;
   const useWeb = Boolean(state.webSearchEnabled);
+  const hasTavily = Boolean((apiCfg.tavilyKey || "").trim());
+  const useTavily = useWeb && hasTavily;
 
   const proposals = [];
   let accumulatedText = "";
@@ -235,8 +243,8 @@ export async function streamAiCompletion({
 
   // ---- BRANCH A: OpenAI-Compatible /v1 Endpoint ----
   if (isOpenAiEndpoint(cleanBase)) {
-    if (useWeb) {
-      onNotice?.("当前为 OpenAI 兼容接口，联网开关仅支持 Gemini 原生端点");
+    if (useWeb && !hasTavily) {
+      onNotice?.("请在设置填入 Tavily Key 以开启非 Gemini 模型联网搜索");
     }
     const ep = cleanBase.endsWith("/chat/completions")
       ? cleanBase
@@ -259,13 +267,15 @@ export async function streamAiCompletion({
     }
 
     let allowTools = useTools;
-    for (let round = 0; round < 3; round++) {
+    let allowTavily = useTavily;
+    for (let round = 0; round < 4; round++) {
       const payload = {
         model: modelId,
         messages: oaMsgs,
         stream: true
       };
-      if (allowTools) payload.tools = toOpenAiTools(true);
+      const toolsArr = toOpenAiTools(allowTools, allowTavily);
+      if (toolsArr?.length) payload.tools = toolsArr;
 
       let turnRes;
       try {
@@ -277,8 +287,9 @@ export async function streamAiCompletion({
           onToken: (t) => onToken?.(accumulatedText + t)
         });
       } catch (err) {
-        if (allowTools && (err.status === 400 || err.status === 422)) {
+        if ((allowTools || allowTavily) && (err.status === 400 || err.status === 422)) {
           allowTools = false;
+          allowTavily = false;
           onNotice?.("当前中转模型不支持工具调用，已自动切换纯文本流式回复");
           continue;
         }
@@ -306,8 +317,12 @@ export async function streamAiCompletion({
       let needsFollowup = false;
       for (const fc of turnRes.functionCalls) {
         if (isReadOnlyTool(fc.name)) {
-          const result = executeReadOnlyTool(fc.name, fc.args, state);
-          oaMsgs.push({ role: "tool", tool_call_id: fc.id, content: JSON.stringify(result) });
+          if (fc.name === "web_search") onNotice?.(`🌐 正在联网检索：${fc.args?.query || ""}`);
+          const { response, sources } = await executeReadOnlyTool(fc.name, fc.args, state, apiCfg);
+          for (const s of sources || []) {
+            if (!allSources.some((x) => x.uri === s.uri)) allSources.push(s);
+          }
+          oaMsgs.push({ role: "tool", tool_call_id: fc.id, content: JSON.stringify(response) });
           needsFollowup = true;
         } else {
           const prop = buildProposalFromToolCall(fc.name, fc.args, context);
@@ -353,14 +368,15 @@ export async function streamAiCompletion({
 
   let allowTools = useTools;
   let allowWeb = useWeb;
+  let allowTavily = useTavily;
 
-  for (let round = 0; round < 3; round++) {
-    const buildPayload = (tOn, wOn) => {
+  for (let round = 0; round < 4; round++) {
+    const buildPayload = (tOn, wOn, tavOn) => {
       const body = {
         contents,
         systemInstruction: { parts: [{ text: systemPrompt }] }
       };
-      const toolsArr = toGeminiTools(tOn, wOn);
+      const toolsArr = toGeminiTools(tOn, wOn, tavOn);
       if (toolsArr.length) body.tools = toolsArr;
       return body;
     };
@@ -369,25 +385,26 @@ export async function streamAiCompletion({
     try {
       turnRes = await streamGeminiTurn({
         endpoint,
-        payload: buildPayload(allowTools, allowWeb),
+        payload: buildPayload(allowTools, allowWeb, allowTavily),
         signal,
         onToken: (t) => onToken?.(accumulatedText + (accumulatedText ? "\n\n" : "") + t)
       });
     } catch (err) {
       if (err.name === "AbortError") throw err;
-      // Graceful fallback when googleSearch + functionDeclarations conflict (common on Gemini v1beta)
-      if (allowTools && allowWeb && err.status === 400) {
+      if (allowTools && allowWeb && !allowTavily && err.status === 400) {
         allowWeb = false;
-        onNotice?.("当前模型不支持同时启用联网与工具调用，已优先保留工具调用重试");
+        onNotice?.("当前模型不支持同时启用内置联网与工具调用，已优先保留工具调用重试");
         continue;
       }
       if (allowWeb && err.status === 400) {
         allowWeb = false;
+        allowTavily = false;
         onNotice?.("当前模型不支持 googleSearch，已自动切换普通模式");
         continue;
       }
       if (allowTools && err.status === 400) {
         allowTools = false;
+        allowTavily = false;
         onNotice?.("当前模型不支持 Function Calling，已自动切换纯文本回复");
         continue;
       }
@@ -404,7 +421,6 @@ export async function streamAiCompletion({
 
     if (!turnRes.functionCalls.length) break;
 
-    // Append model functionCall parts
     const modelParts = [];
     if (turnRes.text) modelParts.push({ text: turnRes.text });
     for (const fc of turnRes.functionCalls) {
@@ -412,14 +428,17 @@ export async function streamAiCompletion({
     }
     contents.push({ role: "model", parts: modelParts });
 
-    // Execute read-only tools immediately; capture write tools as user-confirmable proposals
     const responseParts = [];
     let needsFollowup = false;
 
     for (const fc of turnRes.functionCalls) {
       if (isReadOnlyTool(fc.name)) {
-        const result = executeReadOnlyTool(fc.name, fc.args, state);
-        responseParts.push({ functionResponse: { name: fc.name, response: result } });
+        if (fc.name === "web_search") onNotice?.(`🌐 正在联网检索：${fc.args?.query || ""}`);
+        const { response, sources } = await executeReadOnlyTool(fc.name, fc.args, state, apiCfg);
+        for (const s of sources || []) {
+          if (!allSources.some((x) => x.uri === s.uri)) allSources.push(s);
+        }
+        responseParts.push({ functionResponse: { name: fc.name, response } });
         needsFollowup = true;
       } else {
         const prop = buildProposalFromToolCall(fc.name, fc.args, context);
