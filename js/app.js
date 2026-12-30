@@ -589,14 +589,8 @@ function renderThreadHtml(messages, scope, isStreaming) {
   return (messages || []).map((m, idx) => {
     const photoUrl = resolvePhotoSrc(m.photo);
     if (m.role === "user") {
-      return `
-        <div class="chat-msg-wrap is-user">
-          <div class="chat-bubble user">
-            ${photoUrl ? `<img src="${photoUrl}" class="bubble-photo" data-lightbox-src="${photoUrl}" alt="牌面图">` : ""}
-            ${escHtml(m.text)}
-          </div>
-        </div>
-      `;
+      const imgHtml = photoUrl ? `<img src="${photoUrl}" class="bubble-photo" data-lightbox-src="${photoUrl}" alt="牌面图">` : "";
+      return `<div class="chat-msg-wrap is-user"><div class="chat-bubble user">${imgHtml}<div class="user-msg-text">${escHtml(m.text)}</div></div></div>`;
     }
 
     const streamingThis = isStreaming && idx === lastIdx;
@@ -616,16 +610,7 @@ function renderThreadHtml(messages, scope, isStreaming) {
          </div>`
       : "";
 
-    return `
-      <div class="chat-msg-wrap is-ai">
-        <div class="chat-bubble ai">
-          <div class="md-content markdown-body">${bodyHtml}</div>
-          ${renderGroundingSourcesHtml(m.sources)}
-          ${toolbarHtml}
-        </div>
-        ${proposalsHtml}
-      </div>
-    `;
+    return `<div class="chat-msg-wrap is-ai"><div class="chat-bubble ai"><div class="md-content markdown-body"${streamingThis ? ` id="stream-md-${scope}"` : ""}>${bodyHtml}</div>${renderGroundingSourcesHtml(m.sources)}${toolbarHtml}</div>${proposalsHtml}</div>`;
   }).join("");
 }
 
@@ -649,10 +634,13 @@ function renderChatWorkspace() {
 
 function buildFullSystemPrompt(spread, mainCards = [], clarifiers = {}, recordCtx = null) {
   let base = state.systemPrompt || DEFAULT_PROMPT;
+  // Always inject live date & anti-premature-save guard even if user customized their prompt
+  base += `\n\n【当前日期与工具纪律】\n- 今天是 ${todayStr()}（写入任何记录日期必须以此为准，严禁编造其他日期）。\n- 严禁在首次解牌或尚未与用户充分讨论完毕时抢跑调用存档/更新/写入律则工具；必须先完成解读并与用户充分交流，等用户明确说“归档/入卷/存档/记入律则/落定”后再调用写入工具。`;
+
+  const drawn = [...(mainCards || []), ...getAllClarifierIds(clarifiers)];
+  const drawnSet = new Set(drawn);
 
   if (state.injectRules !== false) {
-    const drawn = [...(mainCards || []), ...getAllClarifierIds(clarifiers)];
-    const drawnSet = new Set(drawn);
     const canonLines = (state.rules.canon || []).map((c) => `- ${c}`).join("\n");
 
     const monoLines = [];
@@ -671,6 +659,30 @@ function buildFullSystemPrompt(spread, mainCards = [], clarifiers = {}, recordCt
     base += `\n\n【用户全局读牌通则】\n${canonLines || "无"}\n\n【个人孤影牌感 · MONO】\n${monoLines.join("\n") || "无"}\n\n【个人共鸣组合 · ECHO】\n${echoLines.join("\n") || "无"}`;
   }
 
+  // Automatically attach up to 4 most relevant historical readings sharing drawn cards (so AI connects past cases even without tool call!)
+  if (drawn.length && state.records?.length) {
+    const scored = state.records
+      .filter((r) => !recordCtx || r.id !== recordCtx.id)
+      .map((r) => {
+        const rCards = [...(r.mainCards || []), ...getAllClarifierIds(r.clarifiers)];
+        const overlap = rCards.filter((id) => drawnSet.has(id));
+        const uniqueOverlap = Array.from(new Set(overlap));
+        return { r, score: uniqueOverlap.length * 10 + (r.status === "settled" ? 3 : 0), overlap: uniqueOverlap };
+      })
+      .filter((x) => x.overlap.length > 0)
+      .sort((a, b) => b.score - a.score || (b.r.date || "").localeCompare(a.r.date || ""))
+      .slice(0, 4);
+
+    if (scored.length) {
+      const histLines = scored.map(({ r, overlap }) => {
+        const st = r.status === "settled" ? "已落定" : "待印证";
+        const note = r.outcome || r.initialNote || "";
+        return `- [${r.date}｜${r.title}｜${st}] 牌面：${r.mainCards.map(fmtCard).join("·")}（重合牌：${overlap.map(fmtCard).join("、")}）→ ${note.slice(0, 100)}`;
+      });
+      base += `\n\n【过往同牌实战印迹（自动关联，解牌时可参考对比）】\n${histLines.join("\n")}`;
+    }
+  }
+
   if (recordCtx) {
     base += `\n\n【当前跟进案卷（recordId: ${recordCtx.id}）】\n标题：${recordCtx.date} · ${recordCtx.title}（${recordCtx.type === "daily" ? "日笺" : "卷宗"}）\n${formatSpreadForPrompt(recordCtx.spread, recordCtx.mainCards, recordCtx.clarifiers)}\n初解纪要：${recordCtx.initialNote || "无"}\n现实回响：${recordCtx.outcome || "尚在伏笔待印证"}`;
   } else if (mainCards.length || getAllClarifierIds(clarifiers).length) {
@@ -680,6 +692,15 @@ function buildFullSystemPrompt(spread, mainCards = [], clarifiers = {}, recordCt
   return base;
 }
 
+function updateStreamingBubbleDom(scope, paneId, text) {
+  const mdEl = $(`stream-md-${scope}`);
+  const pane = $(paneId);
+  if (!mdEl || !pane) return;
+  const nearBottom = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 90;
+  mdEl.innerHTML = renderMarkdown(text) + `<span class="stream-cursor"></span>`;
+  if (nearBottom) pane.scrollTop = pane.scrollHeight;
+}
+
 async function runStreamingAiForMain(s) {
   const aiMsg = { role: "assistant", text: "", sources: [], proposals: [] };
   s.messages.push(aiMsg);
@@ -687,12 +708,12 @@ async function runStreamingAiForMain(s) {
   renderChatWorkspace();
 
   let rafPending = false;
-  const scheduleRender = () => {
+  const scheduleStreamPatch = () => {
     if (rafPending) return;
     rafPending = true;
     requestAnimationFrame(() => {
       rafPending = false;
-      renderChatWorkspace();
+      updateStreamingBubbleDom("main", "chat-messages", aiMsg.text);
     });
   };
 
@@ -708,7 +729,7 @@ async function runStreamingAiForMain(s) {
       signal: mainAbortCtrl.signal,
       onToken: (partial) => {
         aiMsg.text = partial;
-        scheduleRender();
+        scheduleStreamPatch();
       },
       onNotice: (note) => showToast(note)
     });
@@ -1036,13 +1057,12 @@ async function runStreamingAiForDetail(r) {
 
   const pane = $("detail-scroll-pane");
   let rafPending = false;
-  const scheduleRender = () => {
+  const scheduleStreamPatch = () => {
     if (rafPending) return;
     rafPending = true;
     requestAnimationFrame(() => {
       rafPending = false;
-      renderDetailOverlay(r);
-      pane.scrollTop = pane.scrollHeight;
+      updateStreamingBubbleDom("detail", "detail-scroll-pane", aiMsg.text);
     });
   };
 
@@ -1057,7 +1077,7 @@ async function runStreamingAiForDetail(r) {
       signal: detailAbortCtrl.signal,
       onToken: (partial) => {
         aiMsg.text = partial;
-        scheduleRender();
+        scheduleStreamPatch();
       },
       onNotice: (note) => showToast(note)
     });

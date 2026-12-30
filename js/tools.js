@@ -46,7 +46,7 @@ export const AI_TOOL_DEFS = [
   {
     name: "propose_save_record",
     description:
-      "向用户弹出「归档入册」建议卡片，让用户一键确认保存一条新的日笺或卷宗。当用户抽完牌并完成初解，或主动要求记入日笺/卷宗时调用。",
+      "向用户弹出「归档入册」建议卡片，让用户一键确认保存一条新的日笺或卷宗。⚠️严格限制：严禁在首次解牌或尚未与用户充分讨论完毕时主动调用！仅当用户明确要求存档/归档/入卷/记入日笺，或双方讨论复盘结束后用户同意保存时才调用。",
     parameters: {
       type: "object",
       properties: {
@@ -105,7 +105,7 @@ export const AI_TOOL_DEFS = [
   {
     name: "propose_update_record",
     description:
-      "向用户弹出「更新记录回响」建议卡片，用于把当前或指定的占卜记录补充现实结果、更新状态为「回响·落定」或补充初解。",
+      "向用户弹出「更新记录回响」建议卡片，用于把当前或指定的占卜记录补充现实结果、更新状态为「回响·落定」或补充初解。⚠️仅在充分讨论复盘完毕、或用户明确要求更新/落定记录时调用，不要在刚提问尚未讨论时抢跑调用。",
     parameters: {
       type: "object",
       properties: {
@@ -133,7 +133,7 @@ export const AI_TOOL_DEFS = [
   {
     name: "propose_add_rule",
     description:
-      "向用户弹出「写入牌感律则」建议卡片，将经现实印证的个人牌感沉淀到律则库（全局通则 canon、单牌孤影 mono 或双牌/多牌共鸣 echo）。",
+      "向用户弹出「写入牌感律则」建议卡片，将经现实印证的个人牌感沉淀到律则库（全局通则 canon、单牌孤影 mono 或双牌/多牌共鸣 echo）。⚠️仅在讨论复盘确认牌感成立且用户同意沉淀、或用户明确要求写入律则时调用。",
     parameters: {
       type: "object",
       properties: {

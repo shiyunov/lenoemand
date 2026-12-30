@@ -676,18 +676,19 @@
   max-width: 92%;
   border-radius: var(--radius);
   box-shadow: var(--shadow-card);
-  animation: fadeSlide 0.2s var(--ease-spring);
 }
 .chat-bubble.user {
   max-width: 85%;
   background: var(--bubble-user);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius) var(--radius) 4px var(--radius);
-  padding: 0.64rem 0.9rem;
+  padding: 0.56rem 0.88rem;
   font-size: 13.5px;
-  line-height: 1.64;
-  white-space: pre-wrap;
+  line-height: 1.58;
   word-break: break-word;
+}
+.user-msg-text {
+  white-space: pre-wrap;
 }
 .chat-bubble.ai {
   width: 100%;
@@ -748,7 +749,6 @@
   flex-direction: column;
   gap: 7px;
   box-shadow: 0 10px 24px -10px var(--accent-glow), inset 0 1px 0 var(--rim-highlight);
-  animation: fadeSlide 0.24s var(--ease-spring);
 }
 .proposal-card.is-accepted { opacity: 0.86; border-color: var(--accent); }
 .proposal-card.is-dismissed { opacity: 0.52; }
