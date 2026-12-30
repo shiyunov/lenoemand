@@ -89,6 +89,7 @@ let codexFilter = "lit";
 let canonOpen = true;
 let pickerMode = "main"; // "main" | "sub"
 let pickerAnchorSlot = 0; // -1 = general, 0..N = mainCards[slot]
+let stagedDockCollapsed = false;
 let pendingMainPhoto = "";
 let pendingDetailPhoto = "";
 let activeRecordId = "";
@@ -383,6 +384,8 @@ function renderHomeHeaderAndStatus() {
 
 function enterChatWorkspace() {
   if (!state.activeSessionId || !getActiveSession()) createNewSession(false);
+  const s = getActiveSession();
+  if (s && s.messages.length > 1 && s.mainCards.length > 0) stagedDockCollapsed = true;
   $("cast-home").classList.add("hidden");
   $("cast-chat").classList.remove("hidden");
   $("bottom-nav").classList.add("hidden");
@@ -569,20 +572,37 @@ function renderStagedSpreadDock(s) {
   $("picker-toggle-lbl").textContent = `选牌 (${sp.short})`;
 
   const dock = $("staged-spread-dock");
-  const hasAny = s.mainCards.length > 0 || getAllClarifierIds(s.clarifiers).length > 0;
+  const allClar = getAllClarifierIds(s.clarifiers);
+  const hasAny = s.mainCards.length > 0 || allClar.length > 0;
   if (!hasAny) {
     dock.classList.add("hidden");
+    dock.classList.remove("is-collapsed");
     dock.innerHTML = "";
     return;
   }
 
   dock.classList.remove("hidden");
+  dock.classList.toggle("is-collapsed", stagedDockCollapsed);
+
+  if (stagedDockCollapsed) {
+    const names = s.mainCards.map((id) => fmtCard(id)).join(" · ");
+    const clarNote = allClar.length ? `<span class="dock-collapsed-clar">+${allClar.length}补</span>` : "";
+    dock.innerHTML = `
+      <div class="dock-collapsed-bar" id="btn-expand-dock" role="button" tabindex="0">
+        <span class="dock-collapsed-summary"><span class="accent-glyph">${sp.sym}</span> ${escHtml(names || sp.short)}${clarNote}</span>
+        <span class="dock-collapsed-cta">展开牌面 ▾</span>
+      </div>
+    `;
+    return;
+  }
+
   dock.innerHTML = `
     <div class="staged-dock-head">
       <span><span class="accent-glyph">${sp.sym}</span> ${escHtml(sp.label)}（${s.mainCards.length} 张主牌）</span>
       <div class="staged-dock-actions">
         <button type="button" class="text-btn accent-text" id="btn-pop-card">撤回</button>
         <button type="button" class="text-btn" id="btn-clear-cards">清空</button>
+        <button type="button" class="text-btn accent-text" id="btn-collapse-dock">收起 ▴</button>
       </div>
     </div>
     ${renderVisualSpreadHtml(s.spread, s.mainCards, s.clarifiers, {
@@ -808,6 +828,7 @@ async function sendMainChat() {
   pendingMainPhoto = "";
   $("chat-photo-bar").classList.add("hidden");
   $("quick-picker").classList.add("hidden");
+  if (s.mainCards.length > 0) stagedDockCollapsed = true;
 
   persistState();
   await runStreamingAiForMain(s);
@@ -859,6 +880,7 @@ function handleProposalAction(action, scope, msgIdx, propId) {
       initialNote: p.initialNote,
       outcome: p.outcome,
       messages: chatMsgs,
+      sourceSessionId: activeSess?.id || "",
       updatedAt: Date.now()
     });
     prop.createdRecordId = newId;
@@ -1053,8 +1075,10 @@ function renderDetailOverlay(r) {
 
       ${galleryHtml}
 
-      <div style="display:flex; justify-content:flex-end;">
-        <button type="button" class="btn compact-btn" id="btn-extract-rule">✦ 手动提炼入律则</button>
+      <div class="detail-action-row">
+        ${r.messages?.length ? `<button type="button" class="btn compact-btn" id="btn-jump-detail-chat">↓ 当时分析 (${r.messages.length})</button>` : ""}
+        ${r.sourceSessionId && state.sessions.some((s) => s.id === r.sourceSessionId) ? `<button type="button" class="btn compact-btn" data-jump-session="${escHtml(r.sourceSessionId)}">💬 跳回原会话</button>` : ""}
+        <button type="button" class="btn compact-btn" id="btn-extract-rule">✦ 提炼入律则</button>
       </div>
     </div>
   `;
@@ -1287,7 +1311,13 @@ function saveRecordModal() {
     const chatPhotos = fromChat ? Array.from(new Set((s?.messages || []).filter((m) => m.photo).map((m) => m.photo))) : [];
     const chatMsgs = fromChat && s ? s.messages.slice(1).map((m) => ({ ...m, proposals: [] })) : [];
     const newId = "rec_" + Date.now();
-    state.records.unshift({ id: newId, ...payload, photos: chatPhotos, messages: chatMsgs });
+    state.records.unshift({
+      id: newId,
+      ...payload,
+      photos: chatPhotos,
+      messages: chatMsgs,
+      sourceSessionId: fromChat && s ? s.id : ""
+    });
     if (fromChat && s) s.archivedRecordId = newId;
     persistState();
   }
@@ -1424,15 +1454,27 @@ function openCardSheet(cid) {
   const traces = state.records.filter(
     (r) => r.mainCards.includes(c.id) || getAllClarifierIds(r.clarifiers).includes(c.id)
   );
-  $("cs-traces-cnt").textContent = `${traces.length}`;
-  $("cs-traces-box").innerHTML = traces.length
-    ? traces.map((r) => `
-        <div class="note-row" style="cursor:pointer;" data-trace-rec="${escHtml(r.id)}">
-          <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escHtml(r.date)} · ${escHtml(r.title)}</span>
-          <span class="rec-status-tag ${r.status === "settled" ? "is-settled" : ""}">${r.status === "settled" ? "✦ 落定 →" : "◇ 待验 →"}</span>
-        </div>
-      `).join("")
-    : `<div class="helper-text">暂无包含此牌的过往记录</div>`;
+  const sessTraces = (state.sessions || []).filter(
+    (s) => (s.mainCards || []).includes(c.id) || getAllClarifierIds(s.clarifiers).includes(c.id)
+  );
+  $("cs-traces-cnt").textContent = `${traces.length + sessTraces.length}`;
+  const traceItems = [
+    ...traces.map((r) => `
+      <div class="note-row" style="cursor:pointer;" data-trace-rec="${escHtml(r.id)}">
+        <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escHtml(r.date)} · ${escHtml(r.title)}</span>
+        <span class="rec-status-tag ${r.status === "settled" ? "is-settled" : ""}">${r.status === "settled" ? "✦ 落定 →" : "◇ 待验 →"}</span>
+      </div>
+    `),
+    ...sessTraces.map((s) => `
+      <div class="note-row" style="cursor:pointer;" data-jump-session="${escHtml(s.id)}">
+        <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">💬 会话 · ${escHtml(s.title)}</span>
+        <span class="rec-status-tag">跳回对话 →</span>
+      </div>
+    `)
+  ];
+  $("cs-traces-box").innerHTML = traceItems.length
+    ? traceItems.join("")
+    : `<div class="helper-text">暂无包含此牌的过往记录或会话</div>`;
 
   $("card-sheet-overlay").classList.remove("hidden");
 }
@@ -1578,12 +1620,43 @@ function renderSearchResults() {
     })
     .sort((a, b) => (b.date || "").localeCompare(a.date || ""));
 
+  const matchingSessions = searchScope === "all"
+    ? (state.sessions || []).filter((s) => {
+        if (!matchesSpreadFilter({ spread: s.spread, mainCards: s.mainCards || [] }, spreadFilters.search)) return false;
+        const allC = [...(s.mainCards || []), ...getAllClarifierIds(s.clarifiers)];
+        if (!cardFilters.every((cid) => allC.includes(cid))) return false;
+        if (wordFilters.length) {
+          const chatText = (s.messages || []).map((m) => m.text).join(" ");
+          const hay = `${s.title} ${chatText} ${allC.map(fmtCard).join(" ")}`.toLowerCase();
+          if (!wordFilters.every((w) => hay.includes(w))) return false;
+        }
+        return (s.messages || []).length > 1 || allC.length > 0;
+      })
+    : [];
+
   const pane = $("search-results-pane");
-  if (!results.length) {
-    pane.innerHTML = `<div class="panel-card empty-card"><div class="helper-text">未检索到匹配记录，可调整牌阵筛选或关键词。</div></div>`;
+  if (!results.length && !matchingSessions.length) {
+    pane.innerHTML = `<div class="panel-card empty-card"><div class="helper-text">未检索到匹配记录或会话，可调整牌阵筛选或关键词。</div></div>`;
     return;
   }
-  pane.innerHTML = results.map((r) => renderRecordCardHtml(r, true)).join("");
+  const sessHtml = matchingSessions.map((s) => {
+    const sp = getSpreadDef(s.spread, (s.mainCards || []).length);
+    const preview = (s.messages[s.messages.length - 1]?.text || "").replace(/[#*`>|]/g, "").slice(0, 56);
+    return `
+      <article class="record-item" data-jump-session="${escHtml(s.id)}">
+        <div class="rec-top-row">
+          <span class="rec-date-title">💬 ${escHtml(s.title)}</span>
+          <div class="rec-meta-right">
+            <span class="rec-spread-tag">${escHtml(sp.short)}</span>
+            <span class="rec-status-tag">会话 →</span>
+          </div>
+        </div>
+        ${(s.mainCards || []).length ? renderListSpreadSummary(s.mainCards, s.clarifiers, s.spread) : ""}
+        <div class="rec-summary">${escHtml(preview || "点击跳回原对话")}</div>
+      </article>
+    `;
+  }).join("");
+  pane.innerHTML = results.map((r) => renderRecordCardHtml(r, true)).join("") + sessHtml;
 }
 
 // =========================================================================
@@ -1835,7 +1908,11 @@ function bindEvents() {
   $("btn-toggle-picker").addEventListener("click", () => {
     const el = $("quick-picker");
     el.classList.toggle("hidden");
-    if (!el.classList.contains("hidden")) renderPickerGrid($("picker-filter-input").value);
+    if (!el.classList.contains("hidden")) {
+      stagedDockCollapsed = false;
+      renderStagedSpreadDock(getActiveSession());
+      renderPickerGrid($("picker-filter-input").value);
+    }
   });
   $("btn-close-picker").addEventListener("click", () => $("quick-picker").classList.add("hidden"));
 
@@ -1895,6 +1972,16 @@ function bindEvents() {
   $("staged-spread-dock").addEventListener("click", (e) => {
     const s = getActiveSession();
     if (!s) return;
+    if (e.target.closest("#btn-expand-dock")) {
+      stagedDockCollapsed = false;
+      renderStagedSpreadDock(s);
+      return;
+    }
+    if (e.target.closest("#btn-collapse-dock")) {
+      stagedDockCollapsed = true;
+      renderStagedSpreadDock(s);
+      return;
+    }
     if (e.target.closest("#btn-pop-card")) {
       const clarKeys = Object.keys(s.clarifiers || {});
       if (pickerMode === "sub" && clarKeys.length) {
@@ -2367,6 +2454,26 @@ function bindEvents() {
       return;
     }
 
+    // 5b. Direct Jump to Session (from Record Detail, Card Sheet TRACES, or Search)
+    const jumpSess = e.target.closest("[data-jump-session]");
+    if (jumpSess) {
+      const sid = jumpSess.dataset.jumpSession;
+      if (state.sessions.some((x) => x.id === sid)) {
+        state.activeSessionId = sid;
+        stagedDockCollapsed = true;
+        persistState();
+        $("detail-overlay").classList.add("hidden");
+        $("card-sheet-overlay").classList.add("hidden");
+        $("rules-overlay").classList.add("hidden");
+        $("search-overlay").classList.add("hidden");
+        if (activeTab !== "cast") switchTab("cast");
+        enterChatWorkspace();
+      } else {
+        showToast("原会话已被删除，可直接在详情页下方查看保存的解牌记录");
+      }
+      return;
+    }
+
     // 6. Open Card Sheet (from Codex, Detail spread, Clarifier tag)
     const clarTag = e.target.closest(".mini-clar-tag[data-card-id]");
     if (clarTag) {
@@ -2395,6 +2502,10 @@ function bindEvents() {
     }
 
     // 8. Detail Dynamic Buttons
+    if (e.target.closest("#btn-jump-detail-chat")) {
+      $("detail-chat-stream")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
     if (e.target.closest("#btn-add-gallery-photo")) { $("detail-gallery-input").click(); return; }
     if (e.target.closest("#btn-extract-rule")) { openExtractToRulebook(); return; }
     if (e.target.closest("[data-action='edit-active-rec']")) {

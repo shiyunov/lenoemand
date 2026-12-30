@@ -673,6 +673,43 @@
   color: var(--accent-soft);
 }
 .staged-dock-actions { display: flex; align-items: center; gap: 8px; }
+.staged-spread-dock.is-collapsed {
+  padding: 6px 10px;
+  cursor: pointer;
+}
+.dock-collapsed-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--accent-soft);
+}
+.dock-collapsed-summary {
+  min-width: 0;
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-display);
+}
+.dock-collapsed-clar {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  margin-left: 4px;
+}
+.dock-collapsed-cta {
+  font-size: 11px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+.detail-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-top: 2px;
+}
 
 .chat-stream,
 .chat-stream-inner {

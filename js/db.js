@@ -201,6 +201,7 @@ export function normalizeRecord(r) {
       sources: Array.isArray(m.sources) ? m.sources : [],
       proposals: Array.isArray(m.proposals) ? m.proposals : []
     })),
+    sourceSessionId: r.sourceSessionId || "",
     updatedAt: r.updatedAt || Date.now()
   };
 }
