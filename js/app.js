@@ -78,6 +78,9 @@ let syncCfg = null;
 let activeTab = "cast";
 let dailyStatusFilter = "all";
 let archiveStatusFilter = "all";
+let archiveViewMode = "timeline"; // "timeline" | "collections"
+let activeCollectionName = "";
+let collSelectedIds = new Set();
 let searchScope = "all";
 const spreadFilters = {
   daily: { count: "all", layout: "all" },
@@ -670,12 +673,46 @@ function renderChatWorkspace() {
   requestAnimationFrame(() => { pane.scrollTop = pane.scrollHeight; });
 }
 
-function buildFullSystemPrompt(spread, mainCards = [], clarifiers = {}, recordCtx = null) {
+function statusMeta(st) {
+  if (st === "settled") return { short: "✦ 落定", full: "✦ 回响·落定", cls: "is-settled", cardCls: "settled" };
+  if (st === "explore") return { short: "◎ 探微", full: "◎ 心境·探微", cls: "is-explore", cardCls: "explore" };
+  return { short: "◇ 待验", full: "◇ 伏笔·待验", cls: "", cardCls: "" };
+}
+
+function getAllCollectionNames() {
+  const map = new Map();
+  for (const r of state.records || []) {
+    const name = String(r.collection || "").trim();
+    if (!name) continue;
+    if (!map.has(name)) map.set(name, []);
+    map.get(name).push(r);
+  }
+  return Array.from(map.entries())
+    .map(([name, recs]) => ({
+      name,
+      recs: recs.sort((a, b) => (b.date || "").localeCompare(a.date || "")),
+      latestDate: recs.reduce((acc, r) => ((r.date || "") > acc ? r.date : acc), "")
+    }))
+    .sort((a, b) => b.latestDate.localeCompare(a.latestDate));
+}
+
+function buildFullSystemPrompt(spread, mainCards = [], clarifiers = {}, recordCtx = null, sessionCtx = null) {
   let base = state.systemPrompt || DEFAULT_PROMPT;
   // Always inject live date & anti-premature-save guard even if user customized their prompt
   base += `\n\n【当前日期与工具纪律】\n- 今天是 ${todayStr()}（写入任何记录日期必须以此为准，严禁编造其他日期）。\n- 严禁在首次解牌或尚未与用户充分讨论完毕时抢跑调用存档/更新/写入律则工具；必须先完成解读并与用户充分交流，等用户明确说“归档/入卷/存档/记入律则/落定”后再调用写入工具。`;
 
-  const drawn = [...(mainCards || []), ...getAllClarifierIds(clarifiers)];
+  const jointRecs = sessionCtx?.jointRecordIds?.length
+    ? sessionCtx.jointRecordIds
+        .map((id) => state.records.find((r) => r.id === id))
+        .filter(Boolean)
+        .sort((a, b) => (a.date || "").localeCompare(b.date || ""))
+    : [];
+
+  const drawn = [
+    ...(mainCards || []),
+    ...getAllClarifierIds(clarifiers),
+    ...jointRecs.flatMap((r) => [...r.mainCards, ...getAllClarifierIds(r.clarifiers)])
+  ];
   const drawnSet = new Set(drawn);
 
   if (state.injectRules !== false) {
@@ -697,10 +734,35 @@ function buildFullSystemPrompt(spread, mainCards = [], clarifiers = {}, recordCt
     base += `\n\n【用户全局读牌通则】\n${canonLines || "无"}\n\n【个人孤影牌感 · MONO】\n${monoLines.join("\n") || "无"}\n\n【个人共鸣组合 · ECHO】\n${echoLines.join("\n") || "无"}`;
   }
 
-  // Automatically attach up to 4 most relevant historical readings sharing drawn cards (so AI connects past cases even without tool call!)
-  if (drawn.length && state.records?.length) {
+  // If this is a Joint Reading session (✦ 合卷参读), inject the complete selected collection dossier!
+  if (jointRecs.length) {
+    const dossier = jointRecs.map((r, i) => {
+      const sm = statusMeta(r.status);
+      return `### 第 ${i + 1} 卷：${r.date} · ${r.title}（${sm.full}）\n- ${formatSpreadForPrompt(r.spread, r.mainCards, r.clarifiers)}\n- 初解纪要：${r.initialNote || "无"}\n- 现实回响：${r.outcome || (r.status === "explore" ? "心境·探微类（非现实事件验证）" : "尚在伏笔待验")}`;
+    }).join("\n\n");
+    base += `\n\n【✦ 合卷参读专题：${sessionCtx.jointCollection || "关联卷宗"}（共 ${jointRecs.length} 卷，按时间正序）】\n${dossier}`;
+  }
+
+  // If inside single Record Detail belonging to a collection, auto-attach sibling records from the same collection
+  if (recordCtx?.collection) {
+    const siblings = state.records
+      .filter((r) => r.id !== recordCtx.id && r.collection === recordCtx.collection)
+      .sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+    if (siblings.length) {
+      const sibLines = siblings.map((r) => {
+        const sm = statusMeta(r.status);
+        const note = r.outcome || r.initialNote || "";
+        return `- [${r.date}｜${r.title}｜${sm.short}] ${formatSpreadForPrompt(r.spread, r.mainCards, r.clarifiers)} → ${note.slice(0, 110)}`;
+      });
+      base += `\n\n【同合辑「${recordCtx.collection}」关联卷宗（共 ${siblings.length} 卷，可联合对照）】\n${sibLines.join("\n")}`;
+    }
+  }
+
+  // Automatically attach up to 4 most relevant historical readings sharing drawn cards (excluding already-attached joint/same-record)
+  const excludeIds = new Set([...(sessionCtx?.jointRecordIds || []), ...(recordCtx ? [recordCtx.id] : [])]);
+  if (drawn.length && state.records?.length && !jointRecs.length) {
     const scored = state.records
-      .filter((r) => !recordCtx || r.id !== recordCtx.id)
+      .filter((r) => !excludeIds.has(r.id))
       .map((r) => {
         const rCards = [...(r.mainCards || []), ...getAllClarifierIds(r.clarifiers)];
         const overlap = rCards.filter((id) => drawnSet.has(id));
@@ -713,7 +775,7 @@ function buildFullSystemPrompt(spread, mainCards = [], clarifiers = {}, recordCt
 
     if (scored.length) {
       const histLines = scored.map(({ r, overlap }) => {
-        const st = r.status === "settled" ? "已落定" : "待印证";
+        const st = statusMeta(r.status).short;
         const note = r.outcome || r.initialNote || "";
         return `- [${r.date}｜${r.title}｜${st}] 牌面：${r.mainCards.map(fmtCard).join("·")}（重合牌：${overlap.map(fmtCard).join("、")}）→ ${note.slice(0, 100)}`;
       });
@@ -722,7 +784,8 @@ function buildFullSystemPrompt(spread, mainCards = [], clarifiers = {}, recordCt
   }
 
   if (recordCtx) {
-    base += `\n\n【当前跟进案卷（recordId: ${recordCtx.id}）】\n标题：${recordCtx.date} · ${recordCtx.title}（${recordCtx.type === "daily" ? "日笺" : "卷宗"}）\n${formatSpreadForPrompt(recordCtx.spread, recordCtx.mainCards, recordCtx.clarifiers)}\n初解纪要：${recordCtx.initialNote || "无"}\n现实回响：${recordCtx.outcome || "尚在伏笔待印证"}`;
+    const sm = statusMeta(recordCtx.status);
+    base += `\n\n【当前跟进案卷（recordId: ${recordCtx.id}）】\n标题：${recordCtx.date} · ${recordCtx.title}（${recordCtx.type === "daily" ? "日笺" : "卷宗"}｜${sm.full}${recordCtx.collection ? `｜合辑：${recordCtx.collection}` : ""}）\n${formatSpreadForPrompt(recordCtx.spread, recordCtx.mainCards, recordCtx.clarifiers)}\n初解纪要：${recordCtx.initialNote || "无"}\n现实回响：${recordCtx.outcome || (recordCtx.status === "explore" ? "心境·探微类" : "尚在伏笔待印证")}`;
   } else if (mainCards.length || getAllClarifierIds(clarifiers).length) {
     base += `\n\n【当前桌面展牌】\n${formatSpreadForPrompt(spread, mainCards, clarifiers)}`;
   }
@@ -756,7 +819,7 @@ async function runStreamingAiForMain(s) {
   };
 
   try {
-    const sys = buildFullSystemPrompt(s.spread, s.mainCards, s.clarifiers, null);
+    const sys = buildFullSystemPrompt(s.spread, s.mainCards, s.clarifiers, null, s);
     const historyForApi = s.messages.slice(0, -1);
     const result = await streamAiCompletion({
       apiCfg,
@@ -873,6 +936,7 @@ function handleProposalAction(action, scope, msgIdx, propId) {
       date: p.date || todayStr(),
       spread: normalizeSpreadId(p.spread, p.mainCards.length),
       title: p.title,
+      collection: p.collection || "",
       mainCards: p.mainCards,
       clarifiers: normalizeClarifiers(p.clarifiers),
       subCards: getAllClarifierIds(p.clarifiers),
@@ -897,6 +961,7 @@ function handleProposalAction(action, scope, msgIdx, propId) {
     if (p.outcome) target.outcome = p.outcome;
     if (p.initialNote) target.initialNote = p.initialNote;
     if (p.status) target.status = p.status;
+    if (p.collection !== undefined) target.collection = p.collection;
     target.updatedAt = Date.now();
     prop.status = "accepted";
     showToast("✦ 已更新现实回响与状态");
@@ -929,24 +994,31 @@ function handleProposalAction(action, scope, msgIdx, propId) {
 // =========================================================================
 // LISTS: 日笺 (DAILY) & 卷宗 (ARCHIVES) WITH TWO-TIER SPREAD FILTER
 // =========================================================================
-function renderRecordCardHtml(r, showTypePrefix = false) {
-  const settled = r.status === "settled";
+function renderRecordCardHtml(r, showTypePrefix = false, hideCollectionPill = false) {
+  const sm = statusMeta(r.status);
   const sp = getSpreadDef(r.spread, r.mainCards.length);
-  const summary = settled ? (r.outcome || r.initialNote) : (r.initialNote || "伏笔待后续印证...");
+  const summary = r.status === "settled"
+    ? (r.outcome || r.initialNote)
+    : (r.initialNote || (r.status === "explore" ? "心境·探微记录..." : "伏笔待后续印证..."));
   const titleText = r.type === "daily"
     ? `${r.date}${r.title && r.title !== "日运" ? ` · ${r.title}` : ""}`
     : `${showTypePrefix ? `卷宗 · ` : ""}${r.title}`;
 
+  const collPill = !hideCollectionPill && r.collection
+    ? `<button type="button" class="rec-collection-pill" data-open-collection="${escHtml(r.collection)}">📁 ${escHtml(r.collection)}</button>`
+    : "";
+
   return `
-    <article class="record-item ${settled ? "settled" : ""}" data-open-record="${escHtml(r.id)}">
+    <article class="record-item ${sm.cardCls}" data-open-record="${escHtml(r.id)}">
       <div class="rec-top-row">
         <span class="rec-date-title">${escHtml(titleText)}</span>
         <div class="rec-meta-right">
           <span class="rec-spread-tag">${escHtml(sp.short)}</span>
-          <span class="rec-status-tag ${settled ? "is-settled" : ""}">${settled ? "✦ 落定" : "◇ 待验"}</span>
+          <span class="rec-status-tag ${sm.cls}">${sm.short}</span>
         </div>
       </div>
       ${r.type === "archive" ? `<div class="helper-text" style="margin-bottom:5px; font-family:var(--font-display);">${escHtml(r.date)}</div>` : ""}
+      ${collPill}
       ${renderListSpreadSummary(r.mainCards, r.clarifiers, r.spread)}
       <div class="rec-summary">${escHtml(summary)}</div>
     </article>
@@ -976,8 +1048,62 @@ function renderDailyTab() {
 }
 
 function renderArchivesTab() {
-  $("archive-spread-filters").innerHTML = renderSpreadFilterBarHtml(spreadFilters.archive, "archive");
+  const colls = getAllCollectionNames();
+  $("arch-coll-cnt").textContent = colls.length ? `(${colls.length})` : "";
+  $("arch-mode-timeline").classList.toggle("active", archiveViewMode === "timeline");
+  $("arch-mode-collections").classList.toggle("active", archiveViewMode === "collections");
+
+  const statusBar = $("archive-status-filters");
+  const spreadBar = $("archive-spread-filters");
   const pane = $("archives-list-pane");
+
+  if (archiveViewMode === "collections") {
+    statusBar.classList.add("hidden");
+    spreadBar.classList.add("hidden");
+    if (!colls.length) {
+      pane.innerHTML = `
+        <div class="panel-card empty-card">
+          <div class="empty-glyph">📁</div>
+          <div class="empty-title">还没有卷宗合辑</div>
+          <div class="empty-sub">把围绕同一主题的多局占卜（例如现实问题 + 心境·探微）在编辑或归档时填入相同的「所属合辑」，即可汇总在这里并一键发起「✦ 合卷参读」。</div>
+        </div>
+      `;
+      return;
+    }
+
+    const looseCnt = state.records.filter((r) => r.type === "archive" && !r.collection).length;
+    const cardsHtml = colls.map((c) => {
+      const nSettled = c.recs.filter((r) => r.status === "settled").length;
+      const nPending = c.recs.filter((r) => r.status === "pending").length;
+      const nExplore = c.recs.filter((r) => r.status === "explore").length;
+      const previewTitles = c.recs.slice(0, 3).map((r) => r.title).join(" · ");
+      return `
+        <article class="record-item settled coll-cover-card" data-open-collection="${escHtml(c.name)}">
+          <div class="rec-top-row">
+            <span class="rec-date-title">📁 ${escHtml(c.name)}</span>
+            <span class="badge-mono">${escHtml(c.latestDate)}</span>
+          </div>
+          <div class="coll-stats-chips">
+            <span class="coll-stat-chip">共 ${c.recs.length} 卷</span>
+            ${nSettled ? `<span class="coll-stat-chip is-settled">✦ 落定 ${nSettled}</span>` : ""}
+            ${nPending ? `<span class="coll-stat-chip">◇ 待验 ${nPending}</span>` : ""}
+            ${nExplore ? `<span class="coll-stat-chip is-explore">◎ 探微 ${nExplore}</span>` : ""}
+          </div>
+          <div class="rec-summary">${escHtml(previewTitles)}</div>
+        </article>
+      `;
+    }).join("");
+
+    const looseNote = looseCnt
+      ? `<div class="helper-text" style="text-align:center; padding:8px 0;">另有 ${looseCnt} 篇未归入合辑的散卷，可切回「时间线」查看</div>`
+      : "";
+    pane.innerHTML = cardsHtml + looseNote;
+    return;
+  }
+
+  statusBar.classList.remove("hidden");
+  spreadBar.classList.remove("hidden");
+  spreadBar.innerHTML = renderSpreadFilterBarHtml(spreadFilters.archive, "archive");
   const list = state.records
     .filter((r) => r.type === "archive")
     .filter((r) => archiveStatusFilter === "all" || r.status === archiveStatusFilter)
@@ -989,12 +1115,107 @@ function renderArchivesTab() {
       <div class="panel-card empty-card">
         <div class="empty-glyph">❖</div>
         <div class="empty-title">暂无匹配的卷宗</div>
-        <div class="empty-sub">专项问事、五张十字或九宫格大牌阵都可立卷跟踪，待现实应验后再来复盘落定。</div>
+        <div class="empty-sub">专项问事、五张十字、九宫格或心境·探微都可立卷跟踪，同主题还可归入合辑做合卷参读。</div>
       </div>
     `;
     return;
   }
   pane.innerHTML = list.map((r) => renderRecordCardHtml(r)).join("");
+}
+
+function openCollectionOverlay(name) {
+  activeCollectionName = String(name || "").trim();
+  if (!activeCollectionName) return;
+  const recs = state.records.filter((r) => r.collection === activeCollectionName);
+  collSelectedIds = new Set(recs.map((r) => r.id));
+  renderCollectionOverlay();
+  $("collection-overlay").classList.remove("hidden");
+}
+
+function renderCollectionOverlay() {
+  const recs = state.records
+    .filter((r) => r.collection === activeCollectionName)
+    .sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+
+  $("coll-header-title").textContent = activeCollectionName;
+  const nSettled = recs.filter((r) => r.status === "settled").length;
+  const nPending = recs.filter((r) => r.status === "pending").length;
+  const nExplore = recs.filter((r) => r.status === "explore").length;
+  $("coll-stats-line").textContent = `共 ${recs.length} 卷（按时间顺序）· ✦ 落定 ${nSettled} · ◇ 待验 ${nPending} · ◎ 探微 ${nExplore}`;
+
+  const selCount = recs.filter((r) => collSelectedIds.has(r.id)).length;
+  const btn = $("btn-launch-joint-read");
+  btn.textContent = `✦ 合卷参读 (${selCount})`;
+  btn.disabled = selCount === 0;
+
+  const pane = $("collection-records-pane");
+  if (!recs.length) {
+    pane.innerHTML = `<div class="panel-card empty-card"><div class="helper-text">该合辑下暂无记录，点右上角「+ 立卷」新增。</div></div>`;
+    return;
+  }
+
+  pane.innerHTML = recs.map((r) => {
+    const checked = collSelectedIds.has(r.id);
+    return `
+      <div class="coll-rec-row">
+        <label class="coll-check-wrap">
+          <input type="checkbox" class="coll-rec-check" data-coll-check="${escHtml(r.id)}" ${checked ? "checked" : ""}>
+        </label>
+        ${renderRecordCardHtml(r, false, true)}
+      </div>
+    `;
+  }).join("");
+}
+
+async function launchJointReading() {
+  const recs = state.records
+    .filter((r) => r.collection === activeCollectionName && collSelectedIds.has(r.id))
+    .sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+  if (!recs.length) {
+    showToast("请至少勾选 1 卷记录进行合卷参读");
+    return;
+  }
+
+  const id = "sess_" + Date.now();
+  const summaryLines = recs.map((r, i) => {
+    const sm = statusMeta(r.status);
+    return `${i + 1}. 【${r.date}｜${r.title}｜${sm.short}】${r.mainCards.map(fmtCard).join(" · ")}`;
+  }).join("\n");
+
+  const userOpening = `请对合辑「${activeCollectionName}」下我勾选的 ${recs.length} 卷进行【合卷参读】联合分析：\n${summaryLines}\n\n请重点结合：重复出现的高频牌、同一张牌在不同问题里的语义变化、心境·探微与现实事件牌之间的呼应或落差，以及整体随时间的演变脉络。`;
+
+  const newSess = {
+    id,
+    title: `合卷 · ${activeCollectionName}`,
+    spread: "free",
+    mainCards: [],
+    clarifiers: {},
+    archivedRecordId: "",
+    jointRecordIds: recs.map((r) => r.id),
+    jointCollection: activeCollectionName,
+    messages: [
+      {
+        role: "assistant",
+        text: `已载入合辑 **「${activeCollectionName}」** 共 **${recs.length} 卷** 完整牌面、补牌与复盘回响，准备开始跨局合参。`,
+        proposals: []
+      },
+      {
+        role: "user",
+        text: userOpening,
+        photo: ""
+      }
+    ]
+  };
+
+  state.sessions.unshift(newSess);
+  state.activeSessionId = id;
+  stagedDockCollapsed = true;
+  persistState();
+
+  $("collection-overlay").classList.add("hidden");
+  if (activeTab !== "cast") switchTab("cast");
+  enterChatWorkspace();
+  await runStreamingAiForMain(newSess);
 }
 
 // =========================================================================
@@ -1019,13 +1240,13 @@ function closeDetailOverlay() {
 }
 
 function renderDetailOverlay(r) {
-  const settled = r.status === "settled";
+  const sm = statusMeta(r.status);
   const sp = getSpreadDef(r.spread, r.mainCards.length);
   $("detail-header-title").textContent = r.type === "daily" ? `日笺 · ${r.date}` : r.title;
 
   const stBtn = $("detail-status-btn");
-  stBtn.textContent = settled ? "✦ 回响·落定" : "◇ 伏笔·待验";
-  stBtn.classList.toggle("active", settled);
+  stBtn.textContent = sm.full;
+  stBtn.classList.toggle("active", r.status === "settled");
 
   const photos = (r.photos || []).map((ref) => ({ ref, src: resolvePhotoSrc(ref) })).filter((x) => x.src);
   const galleryHtml = photos.length
@@ -1045,13 +1266,22 @@ function renderDetailOverlay(r) {
        </div>`
     : `<button type="button" class="gallery-empty-btn" id="btn-add-gallery-photo">+ 按需补入牌面实拍图（存 IndexedDB，不占 localStorage）</button>`;
 
+  const collBadge = r.collection
+    ? `<div><button type="button" class="rec-collection-pill" data-open-collection="${escHtml(r.collection)}">📁 合辑：${escHtml(r.collection)} →</button></div>`
+    : "";
+
+  const outcomePlaceholder = r.status === "explore"
+    ? "此卷为「心境·探微」类探索记录，不强求现实对错印证；若日后侧面印证，可随时点右上角切为「回响·落定」。"
+    : "尚未落笔现实回响，可直接告诉下方 AI 现实发展，让它帮你总结并弹出更新卡片。";
+
   $("detail-summary-box").innerHTML = `
-    <div class="panel-card ${settled ? "settled" : ""} stack-sm">
+    <div class="panel-card ${sm.cardCls} stack-sm">
       <div class="header-row-between">
         <span class="badge-mono">${r.type === "daily" ? "日笺" : "卷宗"} · ${escHtml(sp.label)}</span>
         <span class="badge-mono">${escHtml(r.date)}</span>
       </div>
       <div class="section-title-zh" style="font-size:17px;">${escHtml(r.title)}</div>
+      ${collBadge}
 
       ${renderVisualSpreadHtml(r.spread, r.mainCards, r.clarifiers, {
         customFaces: getResolvedCustomFaces(),
@@ -1064,12 +1294,12 @@ function renderDetailOverlay(r) {
           <div class="field-label">初解与盘面纪要</div>
           <div>${escHtml(r.initialNote || "暂无初解纪要")}</div>
         </div>
-        <div class="detail-outcome-card ${settled ? "is-settled" : ""}">
+        <div class="detail-outcome-card ${r.status === "settled" ? "is-settled" : ""}">
           <div class="header-row-between" style="margin-bottom:4px;">
-            <span class="rec-status-tag ${settled ? "is-settled" : ""}">${settled ? "✦ 回响 · 现实落定" : "◇ 伏笔 · 待现实印证"}</span>
+            <span class="rec-status-tag ${sm.cls}">${sm.full}</span>
             <button type="button" class="text-btn accent-text" data-action="edit-active-rec">✎ 填写/修订</button>
           </div>
-          <div>${escHtml(r.outcome || "尚未落笔现实回响，可直接告诉下方 AI 现实发展，让它帮你总结并弹出更新卡片。")}</div>
+          <div>${escHtml(r.outcome || outcomePlaceholder)}</div>
         </div>
       </div>
 
@@ -1224,9 +1454,19 @@ function setRmStatus(st) {
   rmStatus = st;
   $("rm-st-pending").classList.toggle("active", st === "pending");
   $("rm-st-settled").classList.toggle("active", st === "settled");
+  $("rm-st-explore").classList.toggle("active", st === "explore");
 }
 
-function openRecordModal({ mode = "new", type = "daily", record = null, fromSession = null } = {}) {
+function renderRmCollectionSuggestions() {
+  const box = $("rm-collection-suggestions");
+  if (!box) return;
+  const colls = getAllCollectionNames().slice(0, 8);
+  box.innerHTML = colls.length
+    ? colls.map((c) => `<button type="button" class="btn compact-btn" data-pick-coll="${escHtml(c.name)}">📁 ${escHtml(c.name)}</button>`).join("")
+    : "";
+}
+
+function openRecordModal({ mode = "new", type = "daily", record = null, fromSession = null, defaultCollection = "" } = {}) {
   if (mode === "edit" && record) {
     $("rm-title-lbl").textContent = "修订手札";
     $("rm-id").value = record.id;
@@ -1234,6 +1474,7 @@ function openRecordModal({ mode = "new", type = "daily", record = null, fromSess
     $("rm-date").value = record.date;
     $("rm-spread").value = normalizeSpreadId(record.spread, record.mainCards.length);
     $("rm-heading").value = record.title;
+    $("rm-collection").value = record.collection || "";
     $("rm-main-cards").value = record.mainCards.map(fmtCard).join(" · ");
     rmDraftClarifiers = normalizeClarifiers(record.clarifiers);
     $("rm-initial").value = record.initialNote || "";
@@ -1252,6 +1493,7 @@ function openRecordModal({ mode = "new", type = "daily", record = null, fromSess
     $("rm-date").value = todayStr();
     $("rm-spread").value = normalizeSpreadId(fromSession.spread, mains.length);
     $("rm-heading").value = isDaily ? "日运" : (fromSession.title !== "新起一局" ? fromSession.title : uFirst.slice(0, 22));
+    $("rm-collection").value = fromSession.jointCollection || defaultCollection || "";
     $("rm-main-cards").value = mains.map(fmtCard).join(" · ");
     rmDraftClarifiers = normalizeClarifiers(fromSession.clarifiers);
     $("rm-initial").value = uFirst;
@@ -1264,12 +1506,14 @@ function openRecordModal({ mode = "new", type = "daily", record = null, fromSess
     $("rm-date").value = todayStr();
     $("rm-spread").value = "three_line";
     $("rm-heading").value = type === "daily" ? "日运" : "";
+    $("rm-collection").value = defaultCollection || "";
     $("rm-main-cards").value = "";
     rmDraftClarifiers = {};
     $("rm-initial").value = "";
     setRmStatus("pending");
     $("rm-outcome").value = "";
   }
+  renderRmCollectionSuggestions();
   renderRecordClarifierEditor();
   $("record-modal").classList.remove("hidden");
 }
@@ -1290,6 +1534,7 @@ function saveRecordModal() {
     date: $("rm-date").value || todayStr(),
     spread: spreadVal,
     title: $("rm-heading").value.trim() || (rmType === "daily" ? "日运" : "问事案卷"),
+    collection: $("rm-collection").value.trim(),
     mainCards,
     clarifiers,
     subCards: getAllClarifierIds(clarifiers),
@@ -1326,6 +1571,7 @@ function saveRecordModal() {
   renderDailyTab();
   renderArchivesTab();
   renderHomeHeaderAndStatus();
+  if (!$("collection-overlay").classList.contains("hidden")) renderCollectionOverlay();
   showToast("✦ 已保存入册");
 }
 
@@ -1607,13 +1853,14 @@ function renderSearchResults() {
       if (searchScope === "archive" && r.type !== "archive") return false;
       if (searchScope === "pending" && r.status !== "pending") return false;
       if (searchScope === "settled" && r.status !== "settled") return false;
+      if (searchScope === "explore" && r.status !== "explore") return false;
       if (!matchesSpreadFilter(r, spreadFilters.search)) return false;
 
       const allC = [...r.mainCards, ...getAllClarifierIds(r.clarifiers)];
       if (!cardFilters.every((cid) => allC.includes(cid))) return false;
       if (wordFilters.length) {
         const chatText = (r.messages || []).map((m) => m.text).join(" ");
-        const hay = `${r.date} ${r.title} ${r.initialNote} ${r.outcome} ${chatText} ${allC.map(fmtCard).join(" ")}`.toLowerCase();
+        const hay = `${r.date} ${r.title} ${r.collection || ""} ${r.initialNote} ${r.outcome} ${chatText} ${allC.map(fmtCard).join(" ")}`.toLowerCase();
         if (!wordFilters.every((w) => hay.includes(w))) return false;
       }
       return true;
@@ -2073,6 +2320,62 @@ function bindEvents() {
     document.querySelectorAll(".daily-flt").forEach((x) => x.classList.toggle("active", x === b));
     renderDailyTab();
   });
+  $("archive-view-switch").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-arch-mode]");
+    if (!b) return;
+    archiveViewMode = b.dataset.archMode;
+    renderArchivesTab();
+  });
+
+  $("btn-close-collection").addEventListener("click", () => {
+    $("collection-overlay").classList.add("hidden");
+    renderArchivesTab();
+  });
+  $("btn-add-in-collection").addEventListener("click", () =>
+    openRecordModal({ mode: "new", type: "archive", defaultCollection: activeCollectionName })
+  );
+  $("btn-coll-select-all").addEventListener("click", () => {
+    state.records.filter((r) => r.collection === activeCollectionName).forEach((r) => collSelectedIds.add(r.id));
+    renderCollectionOverlay();
+  });
+  $("btn-coll-select-none").addEventListener("click", () => {
+    collSelectedIds.clear();
+    renderCollectionOverlay();
+  });
+  $("btn-launch-joint-read").addEventListener("click", launchJointReading);
+  $("btn-rename-collection").addEventListener("click", () => {
+    const oldName = activeCollectionName;
+    if (!oldName) return;
+    $("cfm-title").textContent = "重命名合辑";
+    $("cfm-body").innerHTML = `<input type="text" id="rename-coll-input" class="field-input" value="${escHtml(oldName)}" placeholder="输入新合辑名称">`;
+    $("cfm-ok").onclick = () => {
+      const next = ($("rename-coll-input")?.value || "").trim();
+      $("confirm-modal").classList.add("hidden");
+      if (!next || next === oldName) return;
+      state.records.forEach((r) => { if (r.collection === oldName) r.collection = next; });
+      activeCollectionName = next;
+      persistState();
+      renderCollectionOverlay();
+      renderArchivesTab();
+      showToast(`✦ 已重命名为「${next}」`);
+    };
+    $("confirm-modal").classList.remove("hidden");
+    setTimeout(() => $("rename-coll-input")?.focus(), 80);
+  });
+
+  $("collection-records-pane").addEventListener("change", (e) => {
+    const cb = e.target.closest("[data-coll-check]");
+    if (!cb) return;
+    const rid = cb.dataset.collCheck;
+    if (cb.checked) collSelectedIds.add(rid);
+    else collSelectedIds.delete(rid);
+    const recs = state.records.filter((r) => r.collection === activeCollectionName);
+    const selCount = recs.filter((r) => collSelectedIds.has(r.id)).length;
+    const btn = $("btn-launch-joint-read");
+    btn.textContent = `✦ 合卷参读 (${selCount})`;
+    btn.disabled = selCount === 0;
+  });
+
   $("archive-status-filters").addEventListener("click", (e) => {
     const b = e.target.closest(".arch-flt");
     if (!b) return;
@@ -2097,10 +2400,13 @@ function bindEvents() {
   $("detail-status-btn").addEventListener("click", () => {
     const r = state.records.find((x) => x.id === activeRecordId);
     if (!r) return;
-    r.status = r.status === "settled" ? "pending" : "settled";
+    const order = ["pending", "settled", "explore"];
+    const next = order[(order.indexOf(r.status) + 1) % order.length];
+    r.status = next;
     persistState();
     renderDetailOverlay(r);
-    showToast(r.status === "settled" ? "✦ 已标记为「回响 · 落定」" : "◇ 已切换为「伏笔 · 待验」");
+    if (!$("collection-overlay").classList.contains("hidden")) renderCollectionOverlay();
+    showToast(`已切换为「${statusMeta(next).full}」`);
   });
   $("btn-edit-record").addEventListener("click", () => {
     const r = state.records.find((x) => x.id === activeRecordId);
@@ -2162,6 +2468,11 @@ function bindEvents() {
   $("rm-type-archive").addEventListener("click", () => setRmType("archive"));
   $("rm-st-pending").addEventListener("click", () => setRmStatus("pending"));
   $("rm-st-settled").addEventListener("click", () => setRmStatus("settled"));
+  $("rm-st-explore").addEventListener("click", () => setRmStatus("explore"));
+  $("rm-collection-suggestions").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-pick-coll]");
+    if (b) $("rm-collection").value = b.dataset.pickColl;
+  });
   $("rm-main-cards").addEventListener("input", () => {
     rmDraftClarifiers = collectClarifiersFromEditor();
     const mains = parseCardsString($("rm-main-cards").value);
@@ -2486,7 +2797,14 @@ function bindEvents() {
       return;
     }
 
-    // 7. Open Record Detail (from lists, search, proposal, trace)
+    // 7. Open Collection or Record Detail (from lists, search, proposal, trace)
+    const openColl = e.target.closest("[data-open-collection]");
+    if (openColl) {
+      e.stopPropagation();
+      $("detail-overlay").classList.add("hidden");
+      openCollectionOverlay(openColl.dataset.openCollection);
+      return;
+    }
     const traceRec = e.target.closest("[data-trace-rec]");
     if (traceRec) {
       $("card-sheet-overlay").classList.add("hidden");

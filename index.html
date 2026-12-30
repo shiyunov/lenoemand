@@ -454,8 +454,9 @@
         </div>
         <div class="filter-strip" id="daily-status-filters">
           <button type="button" class="btn daily-flt active" data-flt="all">全部</button>
-          <button type="button" class="btn daily-flt" data-flt="pending">◇ 伏笔·待验</button>
-          <button type="button" class="btn daily-flt" data-flt="settled">✦ 回响·落定</button>
+          <button type="button" class="btn daily-flt" data-flt="pending">◇ 待验</button>
+          <button type="button" class="btn daily-flt" data-flt="settled">✦ 落定</button>
+          <button type="button" class="btn daily-flt" data-flt="explore">◎ 探微</button>
         </div>
         <div class="spread-filter-bar" id="daily-spread-filters"></div>
       </header>
@@ -480,10 +481,17 @@
             <button type="button" class="btn active" id="btn-add-archive">+ 立新卷</button>
           </div>
         </div>
-        <div class="filter-strip" id="archive-status-filters">
-          <button type="button" class="btn arch-flt active" data-flt="all">全部</button>
-          <button type="button" class="btn arch-flt" data-flt="pending">◇ 伏笔·待验</button>
-          <button type="button" class="btn arch-flt" data-flt="settled">✦ 回响·落定</button>
+        <div class="header-row-between">
+          <div class="view-mode-switch" id="archive-view-switch">
+            <button type="button" id="arch-mode-timeline" class="btn compact-btn active" data-arch-mode="timeline">时间线</button>
+            <button type="button" id="arch-mode-collections" class="btn compact-btn" data-arch-mode="collections">合辑 <span id="arch-coll-cnt"></span></button>
+          </div>
+          <div class="filter-strip" id="archive-status-filters">
+            <button type="button" class="btn compact-btn arch-flt active" data-flt="all">全部</button>
+            <button type="button" class="btn compact-btn arch-flt" data-flt="pending">◇ 待验</button>
+            <button type="button" class="btn compact-btn arch-flt" data-flt="settled">✦ 落定</button>
+            <button type="button" class="btn compact-btn arch-flt" data-flt="explore">◎ 探微</button>
+          </div>
         </div>
         <div class="spread-filter-bar" id="archive-spread-filters"></div>
       </header>
@@ -548,6 +556,31 @@
           <button type="button" id="btn-send-detail" class="btn-primary send-btn" aria-label="发送">→</button>
         </div>
       </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- OVERLAY 1B: COLLECTION DETAIL & JOINT READING (卷宗合辑 · 合卷参读)    -->
+    <!-- ===================================================================== -->
+    <div id="collection-overlay" class="overlay-page hidden">
+      <header class="app-header">
+        <button type="button" class="btn" id="btn-close-collection">← 合辑</button>
+        <div id="coll-header-title" class="overlay-title">卷宗合辑</div>
+        <div class="header-actions">
+          <button type="button" class="btn compact-btn" id="btn-rename-collection">✎ 改名</button>
+          <button type="button" class="btn compact-btn active" id="btn-add-in-collection">+ 立卷</button>
+        </div>
+      </header>
+      <div class="coll-action-bar">
+        <div id="coll-stats-line" class="helper-text"></div>
+        <div class="header-row-between">
+          <div class="header-actions">
+            <button type="button" class="btn compact-btn" id="btn-coll-select-all">全选</button>
+            <button type="button" class="btn compact-btn" id="btn-coll-select-none">清空</button>
+          </div>
+          <button type="button" class="btn-primary compact-primary-btn" id="btn-launch-joint-read">✦ 合卷参读</button>
+        </div>
+      </div>
+      <div id="collection-records-pane" class="scroll-pane"></div>
     </div>
 
     <!-- ===================================================================== -->
@@ -642,6 +675,7 @@
           <button type="button" class="btn s-scope" data-sc="archive">卷宗</button>
           <button type="button" class="btn s-scope" data-sc="pending">◇ 待验</button>
           <button type="button" class="btn s-scope" data-sc="settled">✦ 落定</button>
+          <button type="button" class="btn s-scope" data-sc="explore">◎ 探微</button>
         </div>
         <div class="spread-filter-bar" id="search-spread-filters"></div>
       </header>
@@ -822,7 +856,12 @@
             <option value="free">自由牌阵</option>
           </select>
         </div>
-        <input type="text" id="rm-heading" class="field-input" placeholder="标题或短题（如：乘高铁返家 / 日运）">
+        <input type="text" id="rm-heading" class="field-input" placeholder="标题或短题（如：乘高铁返家 / 她对我的看法）">
+        <div class="field-group">
+          <span class="field-label">所属合辑（选填，同主题多局可归入一组进行合卷参读）</span>
+          <input type="text" id="rm-collection" class="field-input compact-input" placeholder="留空为散卷，或输入如：关于我与A的关系">
+          <div id="rm-collection-suggestions" class="filter-strip"></div>
+        </div>
         <label class="field-group">
           <span class="field-label">主牌（按顺序，如：12 32 20 或 鸟 月亮 花园）</span>
           <input type="text" id="rm-main-cards" class="field-input" placeholder="例：7 19 27">
@@ -833,11 +872,12 @@
           <div id="rm-clarifier-editor" class="clarifier-editor"></div>
         </div>
         <textarea id="rm-initial" rows="2" class="field-input" placeholder="初解与盘面纪要..."></textarea>
-        <div class="header-row-between">
-          <span class="field-label">印证状态</span>
-          <div class="header-actions">
-            <button type="button" id="rm-st-pending" class="btn active">◇ 伏笔·待验</button>
-            <button type="button" id="rm-st-settled" class="btn">✦ 回响·落定</button>
+        <div class="field-group">
+          <span class="field-label">记录状态</span>
+          <div class="status-3-grid">
+            <button type="button" id="rm-st-pending" class="btn compact-btn active">◇ 伏笔·待验</button>
+            <button type="button" id="rm-st-settled" class="btn compact-btn">✦ 回响·落定</button>
+            <button type="button" id="rm-st-explore" class="btn compact-btn">◎ 心境·探微</button>
           </div>
         </div>
         <textarea id="rm-outcome" rows="2" class="field-input" placeholder="现实回响与复盘印证（待验可留空）..."></textarea>

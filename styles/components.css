@@ -527,6 +527,90 @@
 }
 .rec-status-tag { color: var(--text-muted); }
 .rec-status-tag.is-settled { color: var(--accent); font-weight: 600; }
+.rec-status-tag.is-explore { color: var(--accent-soft); opacity: 0.92; }
+
+.record-item.explore {
+  border-style: solid;
+  border-color: var(--border);
+}
+
+.rec-collection-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--input-bg);
+  color: var(--accent-soft);
+  margin-bottom: 5px;
+  cursor: pointer;
+}
+
+.view-mode-switch {
+  display: inline-flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.status-3-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+/* Collection Cover Cards & Detail Overlay */
+.coll-cover-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.coll-stats-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 10.5px;
+}
+.coll-stat-chip {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--input-bg);
+  color: var(--text-muted);
+}
+.coll-stat-chip.is-settled { color: var(--accent); border-color: var(--border-strong); }
+.coll-stat-chip.is-explore { color: var(--accent-soft); }
+.coll-action-bar {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--glass);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  flex-shrink: 0;
+}
+.coll-rec-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 0.72rem;
+}
+.coll-check-wrap {
+  padding-top: 14px;
+  flex-shrink: 0;
+}
+.coll-rec-check {
+  width: 19px;
+  height: 19px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.coll-rec-row .record-item {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
 
 .list-spread-block {
   display: flex;
@@ -1028,12 +1112,20 @@
   color: var(--accent-soft);
 }
 .md-pre {
-  padding: 9px 11px;
+  padding: 10px 12px;
   overflow-x: auto;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  background: rgba(128, 128, 128, 0.12);
+  background: rgba(128, 128, 128, 0.10);
   font-size: 12px;
+  line-height: 1.55;
+}
+.md-pre code {
+  background: transparent !important;
+  border: none !important;
+  padding: 0 !important;
+  color: var(--text);
+  font-size: inherit;
 }
 .md-table-wrap {
   width: 100%;

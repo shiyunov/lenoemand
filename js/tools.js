@@ -66,7 +66,11 @@ export const AI_TOOL_DEFS = [
         },
         title: {
           type: "string",
-          description: "简洁明了的标题（如：日运、乘高铁返家、求职面试）"
+          description: "简洁明了的标题（如：日运、乘高铁返家、她对我的看法）"
+        },
+        collection: {
+          type: "string",
+          description: "可选，所属主题合辑名称（如：妈妈半年职称聘任、关于我与A的关系）；若为独立问题可留空"
         },
         mainCards: {
           type: "array",
@@ -95,8 +99,8 @@ export const AI_TOOL_DEFS = [
         },
         status: {
           type: "string",
-          enum: ["pending", "settled"],
-          description: "pending=伏笔·待验，settled=回响·落定"
+          enum: ["pending", "settled", "explore"],
+          description: "pending=伏笔·待验（待现实印证），settled=回响·落定（已发生复盘），explore=心境·探微（心理/想法/视角探索类，不强求现实对错验证）"
         }
       },
       required: ["type", "title", "mainCards", "initialNote"]
@@ -119,8 +123,12 @@ export const AI_TOOL_DEFS = [
         },
         status: {
           type: "string",
-          enum: ["pending", "settled"],
-          description: "建议状态：settled=回响·落定，pending=伏笔·待验"
+          enum: ["pending", "settled", "explore"],
+          description: "建议状态：settled=回响·落定，pending=伏笔·待验，explore=心境·探微"
+        },
+        collection: {
+          type: "string",
+          description: "可选，更新所属合辑名"
         },
         initialNote: {
           type: "string",
@@ -259,6 +267,7 @@ export async function executeReadOnlyTool(name, args, state, apiCfg = {}) {
       status: r.status,
       spread: getSpreadDef(r.spread, r.mainCards.length).label,
       title: r.title,
+      collection: r.collection || "",
       mainCards: r.mainCards.map(fmtCard),
       clarifiers: r.clarifiers,
       initialNote: r.initialNote,
@@ -306,11 +315,12 @@ export function buildProposalFromToolCall(toolName, rawArgs, context = {}) {
         date: args.date || todayStr(),
         spread: normalizeSpreadId(args.spread || context.spread, mainCards.length),
         title: String(args.title || (args.type === "archive" ? "问事案卷" : "日运")).trim(),
+        collection: String(args.collection || "").trim(),
         mainCards,
         clarifiers: clarMap,
         initialNote: String(args.initialNote || "").trim(),
         outcome: String(args.outcome || "").trim(),
-        status: args.status === "settled" || args.outcome ? "settled" : "pending"
+        status: args.status === "explore" ? "explore" : (args.status === "settled" || args.outcome ? "settled" : "pending")
       }
     };
   }
@@ -323,7 +333,8 @@ export function buildProposalFromToolCall(toolName, rawArgs, context = {}) {
       payload: {
         recordId: String(args.recordId || context.recordId || ""),
         outcome: String(args.outcome || "").trim(),
-        status: args.status === "pending" ? "pending" : "settled",
+        status: ["pending", "settled", "explore"].includes(args.status) ? args.status : "settled",
+        collection: args.collection !== undefined ? String(args.collection).trim() : undefined,
         initialNote: args.initialNote ? String(args.initialNote).trim() : ""
       }
     };
@@ -363,18 +374,20 @@ export function renderProposalCardHtml(prop, msgIdx, scope = "main") {
   if (prop.tool === "propose_save_record") {
     const p = prop.payload;
     const def = getSpreadDef(p.spread, p.mainCards.length);
+    const stLbl = p.status === "settled" ? "✦ 回响·落定" : p.status === "explore" ? "◎ 心境·探微" : "◇ 伏笔·待验";
     headerIcon = "📜";
     headerTitle = `归档入册 · ${p.type === "daily" ? "日笺" : "卷宗"}（${def.short}）`;
     bodyHtml = `
-      <div class="prop-meta">${escHtml(p.date)} · <strong>${escHtml(p.title)}</strong> · ${p.status === "settled" ? "✦ 已落定" : "◇ 待印证"}</div>
+      <div class="prop-meta">${escHtml(p.date)} · <strong>${escHtml(p.title)}</strong> · ${stLbl}${p.collection ? ` · 📁 ${escHtml(p.collection)}` : ""}</div>
       ${p.mainCards.length ? renderListSpreadSummary(p.mainCards, p.clarifiers, p.spread) : ""}
       ${p.initialNote ? `<div class="prop-text"><strong>初解：</strong>${escHtml(p.initialNote)}</div>` : ""}
       ${p.outcome ? `<div class="prop-text"><strong>回响：</strong>${escHtml(p.outcome)}</div>` : ""}
     `;
   } else if (prop.tool === "propose_update_record") {
     const p = prop.payload;
+    const stLbl = p.status === "settled" ? "标记落定" : p.status === "explore" ? "标记心境·探微" : "更新待验";
     headerIcon = "✦";
-    headerTitle = `更新现实回响 · ${p.status === "settled" ? "标记落定" : "更新待验"}`;
+    headerTitle = `更新记录 · ${stLbl}`;
     bodyHtml = `
       ${p.outcome ? `<div class="prop-text"><strong>现实回响：</strong>${escHtml(p.outcome)}</div>` : ""}
       ${p.initialNote ? `<div class="prop-text"><strong>修订初解：</strong>${escHtml(p.initialNote)}</div>` : ""}

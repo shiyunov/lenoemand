@@ -142,8 +142,11 @@ body[data-theme="y2k"] .hero-sheen,
 body[data-theme="y2k"] .nav-tab.active::after { display: none !important; }
 
 body[data-theme="y2k"] .app-win-bar {
-  padding-top: max(4px, env(safe-area-inset-top));
+  margin-top: env(safe-area-inset-top, 0px);
   flex-shrink: 0;
+}
+body[data-theme="y2k"] .app-header {
+  padding-top: 0.55rem;
 }
 body[data-theme="y2k"] .win-title-left { display: flex; align-items: center; gap: 5px; }
 body[data-theme="y2k"] .win-app-badge {

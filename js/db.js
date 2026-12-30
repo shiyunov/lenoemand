@@ -18,7 +18,11 @@ export const DEFAULT_PROMPT = `你是「曜金手札 · LENORMAND」的专属雷
 - 九张九宫格（3×3）：正中第 5 张为核心主题，结合横行（过去/现在/未来）、纵列与四角/对角呼应。
 - 补牌：明确只修饰其所绑定的那张主牌，不喧宾夺主改变整局主线。
 
-【三、工具协作原则（务必严格遵守）】
+【三、三态记录与合卷参读原则】
+- 记录分为三种状态：「◇ 伏笔·待验」（可验证的现实事件）、「✦ 回响·落定」（已发生并复盘）、「◎ 心境·探微」（心理/想法/状态探索，不强求现实对错验证，慎直接沉淀入个人牌感律则，重在配合现实问题对照参看）。
+- 若处于「合卷参读」会话或同合辑多局对照中，请重点梳理：反复出现的高频牌、同一张牌在不同问题下的语义侧重、心境探微与现实行动之间的呼应或落差，以及随时间推移的能量演变。
+
+【四、工具协作原则（务必严格遵守）】
 - 你拥有本地手札工具：
   1. 只读工具 \`search_my_records\`：解牌或复盘时如需参考用户过往相同牌面/相似主题的真实案例，可随时主动调用，无需等待用户许可。
   2. 写入工具（\`propose_save_record\` / \`propose_update_record\` / \`propose_add_rule\`）：**严禁在首次解牌、追问核对或尚未充分讨论完毕时抢跑调用！** 你必须先认真完成解牌、回答疑问并与用户充分讨论；**只有当用户明确表达「归档 / 入卷 / 存一下 / 记入日笺 / 写进律则 / 可以落定了」或确认讨论结束并同意记录时，才调用对应写入工具弹出确认卡片**。
@@ -172,7 +176,12 @@ export async function removePhotoById(photoId) {
 
 export function normalizeRecord(r) {
   const isArchive = r.type === "archive" || r.category === "inquiry" || r.category === "event";
-  const isSettled = r.status === "settled" || r.status === "sealed";
+  const rawSt = r.status;
+  const status = rawSt === "settled" || rawSt === "sealed"
+    ? "settled"
+    : rawSt === "explore"
+      ? "explore"
+      : "pending";
   const mainCards = (r.mainCards || []).map(Number).filter((n) => n >= 1 && n <= 36);
   const clarifiers = normalizeClarifiers(r.clarifiers, r.subCards || r.extraCards || []);
   const spread = normalizeSpreadId(r.spread, mainCards.length);
@@ -184,10 +193,11 @@ export function normalizeRecord(r) {
   return {
     id: r.id || `rec_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     type: isArchive ? "archive" : "daily",
-    status: isSettled ? "settled" : "pending",
+    status,
     date: r.date || todayStr(),
     spread,
     title: r.title || (isArchive ? "问事案卷" : "日运"),
+    collection: String(r.collection || "").trim(),
     mainCards,
     clarifiers,
     subCards: getAllClarifierIds(clarifiers), // kept for backward-compat JSON export
@@ -222,7 +232,9 @@ export function normalizeSession(s) {
       sources: Array.isArray(m.sources) ? m.sources : [],
       proposals: Array.isArray(m.proposals) ? m.proposals : []
     })),
-    archivedRecordId: s.archivedRecordId || ""
+    archivedRecordId: s.archivedRecordId || "",
+    jointRecordIds: Array.isArray(s.jointRecordIds) ? s.jointRecordIds : [],
+    jointCollection: s.jointCollection || ""
   };
 }
 
