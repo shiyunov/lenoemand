@@ -2937,12 +2937,88 @@ function initCyberRainStage() {
   stage.appendChild(frag);
 }
 
+function setupTouchSwipeGestures() {
+  const shell = $("app-shell");
+  if (!shell) return;
+  let startX = 0;
+  let startY = 0;
+  let startTime = 0;
+  let ignored = false;
+
+  shell.addEventListener("touchstart", (e) => {
+    if (e.touches.length !== 1) { ignored = true; return; }
+    const t = e.touches[0];
+    startX = t.clientX;
+    startY = t.clientY;
+    startTime = Date.now();
+    // Ignore gestures starting inside horizontally scrollable regions or open modals
+    const el = e.target;
+    const modalOpen = Array.from(document.querySelectorAll(".modal-mask")).some((m) => !m.classList.contains("hidden"));
+    ignored = modalOpen || Boolean(el.closest(".md-table-wrap, .gallery-strip, .scrollable-strip, .spread-primary-filter, .picker-spread-tabs, input, textarea, select"));
+  }, { passive: true });
+
+  shell.addEventListener("touchend", (e) => {
+    if (ignored || e.changedTouches.length !== 1) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - startX;
+    const dy = t.clientY - startY;
+    const dt = Date.now() - startTime;
+    if (dt > 520 || Math.abs(dx) < 62 || Math.abs(dx) < Math.abs(dy) * 1.45) return;
+
+    // 1. Right-swipe from left edge (or anywhere on overlay) -> iOS back navigation
+    if (dx > 0) {
+      if (!$("card-sheet-overlay").classList.contains("hidden")) {
+        $("card-sheet-overlay").classList.add("hidden");
+        renderCodexGrid();
+        return;
+      }
+      if (!$("detail-overlay").classList.contains("hidden")) {
+        closeDetailOverlay();
+        return;
+      }
+      if (!$("collection-overlay").classList.contains("hidden")) {
+        $("collection-overlay").classList.add("hidden");
+        renderArchivesTab();
+        return;
+      }
+      if (!$("rules-overlay").classList.contains("hidden")) {
+        $("rules-overlay").classList.add("hidden");
+        return;
+      }
+      if (!$("search-overlay").classList.contains("hidden")) {
+        $("search-overlay").classList.add("hidden");
+        return;
+      }
+      if (!$("settings-overlay").classList.contains("hidden")) {
+        $("settings-overlay").classList.add("hidden");
+        return;
+      }
+      if (activeTab === "cast" && !$("cast-chat").classList.contains("hidden")) {
+        if (startX <= 54) leaveChatToHome();
+        return;
+      }
+    }
+
+    // 2. Main 3-tab horizontal swipe (cast <-> daily <-> archives) when no overlay/chat is open
+    const anyOverlay = ["card-sheet-overlay", "detail-overlay", "collection-overlay", "rules-overlay", "search-overlay", "settings-overlay"]
+      .some((id) => !$(id).classList.contains("hidden"));
+    const inChat = activeTab === "cast" && !$("cast-chat").classList.contains("hidden");
+    if (anyOverlay || inChat) return;
+
+    const tabs = ["cast", "daily", "archives"];
+    const curIdx = tabs.indexOf(activeTab);
+    if (dx < 0 && curIdx < tabs.length - 1) switchTab(tabs[curIdx + 1]);
+    else if (dx > 0 && curIdx > 0) switchTab(tabs[curIdx - 1]);
+  }, { passive: true });
+}
+
 // =========================================================================
 // BOOTSTRAP
 // =========================================================================
 async function boot() {
   setupIosViewportAdapter();
   setupHeroTiltEffect();
+  setupTouchSwipeGestures();
   initCyberRainStage();
   bindEvents();
 

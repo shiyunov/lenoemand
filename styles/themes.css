@@ -145,8 +145,11 @@ body[data-theme="y2k"] .app-win-bar {
   margin-top: env(safe-area-inset-top, 0px);
   flex-shrink: 0;
 }
-body[data-theme="y2k"] .app-header {
+body[data-theme="y2k"] .tab-view .app-header {
   padding-top: 0.55rem;
+}
+body[data-theme="y2k"] .overlay-page .app-header {
+  padding-top: max(0.72rem, env(safe-area-inset-top));
 }
 body[data-theme="y2k"] .win-title-left { display: flex; align-items: center; gap: 5px; }
 body[data-theme="y2k"] .win-app-badge {
